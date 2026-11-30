@@ -8,6 +8,7 @@ const admin = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
 );
 
+const SYNC_ENABLED = process.env.PF_SYNC_ENABLED === 'true';
 const PF_BASE    = 'https://www.propertyfinder.qa';
 const BROKER_URL = `${PF_BASE}/en/broker/privegroup-real-estate-v2-1055`;
 
@@ -107,6 +108,8 @@ async function fetchListingMeta(url: string): Promise<{
 }
 
 export async function POST(req: NextRequest) {
+  // Deactivated: PropertyFinder auto-sync is switched off. Set PF_SYNC_ENABLED=true to re-enable.
+  if (!SYNC_ENABLED) return NextResponse.json({ error: 'PropertyFinder sync is deactivated' }, { status: 410 });
   // Triggers an outbound fetch + bulk writes — Administrator / Superuser only
   const auth = await requireAuth(req, ['superuser', 'administrator']);
   if (!auth.ok) return auth.response;

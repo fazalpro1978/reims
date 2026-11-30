@@ -835,15 +835,10 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
             <h1 className="text-xl font-bold text-[#c9a84c]">Properties</h1>
             <p className="text-xs text-[#555] mt-0.5">
               {loading ? 'Loading…' : `${filtered.length} listing${filtered.length !== 1 ? 's' : ''}`}
-              {lastSync && ` · PF synced ${timeAgo(lastSync)}`}
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {syncMsg && <span className="text-xs text-[#4ade80]">{syncMsg}</span>}
-            <button onClick={syncPF} disabled={syncing}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold border border-[#166534] bg-[#0a1a0f] text-[#4ade80] disabled:opacity-60 hover:bg-[#0f2a1a] transition-colors">
-              <IcRefresh spin={syncing} /> {syncing ? 'Syncing…' : 'Sync PF'}
-            </button>
             <button onClick={() => setShowAdd(true)}
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] transition-colors">
               <IcPlus /> Add Listing
@@ -900,8 +895,7 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
             <IcBuilding />
             <p className="text-[#555] mt-3">No listings yet.</p>
             <p className="text-[#444] text-sm mt-1">
-              Click <strong className="text-[#4ade80]">Sync PF</strong> to import from PropertyFinder,
-              or <strong className="text-[#c9a84c]">Add Listing</strong> to add manually.
+              Use <strong className="text-[#c9a84c]">Add Listing</strong> to add one manually, or promote from Demand &amp; Readiness.
             </p>
           </div>
         ) : (
