@@ -839,10 +839,10 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {syncMsg && <span className="text-xs text-[#4ade80]">{syncMsg}</span>}
-            <button onClick={() => setShowAdd(true)}
+            <a href="https://axiom.propertyscape.io/login" target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] transition-colors">
               <IcPlus /> Add Listing
-            </button>
+            </a>
           </div>
         </div>
 
@@ -895,7 +895,7 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
             <IcBuilding />
             <p className="text-[#555] mt-3">No listings yet.</p>
             <p className="text-[#444] text-sm mt-1">
-              Use <strong className="text-[#c9a84c]">Add Listing</strong> to add one manually, or promote from Demand &amp; Readiness.
+              Use <strong className="text-[#c9a84c]">Add Listing</strong> to add one in AXIOM, or promote from Demand &amp; Readiness.
             </p>
           </div>
         ) : (
