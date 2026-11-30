@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { authedFetch } from '../lib/authedFetch';
 import { PORTALS, PortalId, PortalAudit } from '../lib/portalReadiness';
 import { Channel, CHANNELS } from '../lib/publication';
@@ -73,6 +73,7 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
   const [limit, setLimit]     = useState(25);
+  const [codeQuery, setCodeQuery] = useState('');
   const [busy, setBusy]       = useState<string | null>(null);
   const [msg, setMsg]         = useState<Record<string, string>>({});
 
@@ -101,10 +102,20 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
     }
   };
 
+  // Instant Master Code / Smart Code lookup over the rows already loaded (case-insensitive, partial or exact)
+  const allUnits = data?.units;
+  const units = useMemo(() => {
+    const q = codeQuery.replace(/\s+/g, '').toLowerCase();
+    if (!allUnits) return [] as DemandUnit[];
+    if (!q) return allUnits;
+    return allUnits.filter(u => (u.master_code ?? '').toLowerCase().includes(q) || (u.smart_code ?? '').toLowerCase().includes(q));
+  }, [allUnits, codeQuery]);
+
   if (loading) return <div className="text-center py-20 text-[#555]">Analysing demand…</div>;
   if (error)   return <div className="text-center py-20 text-[#f43f5e] text-sm">{error}</div>;
   if (!data)   return null;
-  const { patterns: p, units } = data;
+  const { patterns: p } = data;
+  const total = data.units.length;
   const prov = PORTALS.find(x => x.provisional);
 
   return (
@@ -113,8 +124,18 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
         <div>
           <h2 className="text-base font-bold text-[#c9a84c]">Demand &amp; Readiness</h2>
           <p className="text-xs text-[#555] mt-0.5">
-            {p.activeInquiries} active inquiries · {p.availableUnits} available units · top {units.length} units by demand
+            {p.activeInquiries} active inquiries · {p.availableUnits} available units · top {total} units by demand
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+        <div className="relative">
+          <input value={codeQuery} onChange={e => setCodeQuery(e.target.value)} placeholder="Search by Code (Master Code / Smart Code)…"
+            aria-label="Search by Master Code or Smart Code" spellCheck={false}
+            className="bg-[#111] border border-[#222] rounded-lg pl-3 pr-8 py-1.5 text-xs text-[#ccc] font-mono w-72 max-w-full focus:outline-none focus:border-[#c9a84c]" />
+          {codeQuery && (
+            <button onClick={() => setCodeQuery('')} aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#888] hover:text-white text-base leading-none">×</button>
+          )}
         </div>
         <label className="text-xs text-[#666] flex items-center gap-2">Show top
           <select value={limit} onChange={e => setLimit(Number(e.target.value))}
@@ -122,7 +143,9 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
             {[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
           </select>
         </label>
+        </div>
       </div>
+      {codeQuery.trim() && <p className="text-[11px] text-[#666] -mt-3">{units.length} of {total} loaded units match “{codeQuery.trim()}”</p>}
 
       {/* Demand patterns vs stock */}
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
@@ -141,7 +164,9 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
       )}
 
       {units.length === 0 ? (
-        <p className="text-center py-12 text-[#555] text-sm">No available units match the active inquiries.</p>
+        <p className="text-center py-12 text-[#555] text-sm">
+          {total > 0 ? <>No loaded unit matches this code. <button onClick={() => setCodeQuery('')} className="text-[#c9a84c] underline">Clear search</button></> : 'No available units match the active inquiries.'}
+        </p>
       ) : (
         <div className="overflow-x-auto border border-[#1e1e1e] rounded-xl">
           <table className="w-full text-xs">
