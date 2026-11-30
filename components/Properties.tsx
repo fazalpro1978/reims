@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { authedFetch } from '../lib/authedFetch';
 import TopBar from './TopBar';
 import DemandReadiness from './DemandReadiness';
+import { CHANNELS, validatePublicationUrl, hasValidPublication, publishedChannels, OPS_OWNED_STATUSES } from '../lib/publication';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -32,6 +33,11 @@ interface Property {
   status: 'active' | 'leased' | 'sold' | 'inactive';
   featured: boolean;
   synced_at: string | null;
+  published_pf_url?: string | null;
+  published_ql_url?: string | null;
+  published_other_url?: string | null;
+  published_at?: string | null;
+  published_by?: string | null;
   master_code?: string | null;
   smart_code?: string | null;
   contact_name?: string | null;
@@ -64,13 +70,17 @@ interface FormState {
   source: 'propertyfinder' | 'instagram' | 'tiktok' | 'manual' | 'inventory';
   source_url: string;
   status: 'active' | 'leased' | 'sold' | 'inactive';
+  published_pf_url: string;
+  published_ql_url: string;
+  published_other_url: string;
 }
 
 const EMPTY_FORM: FormState = {
   title: '', listing_type: 'rent', property_type: '', bedrooms: '',
   bathrooms: '', size_sqm: '', floor: '', furnished: '', price: '',
   location: '', zone: '', compound: '', description: '',
-  source: 'manual', source_url: '', status: 'active',
+  source: 'manual', source_url: '', status: 'inactive',   // new listings start as drafts
+  published_pf_url: '', published_ql_url: '', published_other_url: '',
 };
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -192,6 +202,7 @@ function URLImportPanel({ onImported }: { onImported: (fields: Partial<FormState
       const mapped: Partial<FormState> & { images?: string[] } = {
         source:     'propertyfinder',
         source_url: url.trim(),
+        ...(validatePublicationUrl('pf', url.trim()).ok ? { published_pf_url: url.trim() } : {}),
       };
       if (json.title)         mapped.title         = String(json.title);
       if (json.listing_type)  mapped.listing_type  = json.listing_type;
@@ -265,15 +276,20 @@ function PropertyForm({
           source: initial.source,
           source_url: initial.source_url ?? '',
           status: initial.status,
+          published_pf_url: initial.published_pf_url ?? '',
+          published_ql_url: initial.published_ql_url ?? '',
+          published_other_url: initial.published_other_url ?? '',
         }
       : EMPTY_FORM
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const canPublish = hasValidPublication(form);
 
   const set = (k: keyof FormState, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   const handleSubmit = async () => {
+    if (form.status === 'active' && !canPublish) { setSaveError('Add a valid PropertyFinder, Qatar Living or Other link before setting the listing Active.'); return; }
     setSaving(true); setSaveError('');
     try { await onSave(form, importedImages); onClose(); }
     catch (err) { setSaveError(err instanceof Error ? err.message : 'Save failed'); }
@@ -394,13 +410,37 @@ function PropertyForm({
                 </select>
               </div>
               <div>
-                {label('Status')}
-                <select value={form.status} onChange={e => set('status', e.target.value as Property['status'])} style={inp()}>
-                  <option value="active">Active</option>
-                  <option value="leased">Leased</option>
-                  <option value="sold">Sold</option>
-                  <option value="inactive">Inactive</option>
-                </select>
+                {label('Publication')}
+                {OPS_OWNED_STATUSES.includes(form.status) ? (
+                  <p style={{ fontSize: 12, color: '#f59e0b', margin: 0, lineHeight: 1.5 }}>
+                    {form.status.charAt(0).toUpperCase() + form.status.slice(1)} — managed in Synergy Operations
+                  </p>
+                ) : (
+                  <select value={form.status} onChange={e => set('status', e.target.value as Property['status'])} style={inp()}>
+                    <option value="inactive">Draft (not published)</option>
+                    <option value="active" disabled={!canPublish}>Active — published{canPublish ? '' : ' (add a valid link below)'}</option>
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {/* Portal publication — proof required before a listing can be Active */}
+            <div style={{ border: '1px solid #1e1e1e', borderRadius: 10, padding: 12, background: '#0d0d0d' }}>
+              <p style={{ fontSize: 11, color: '#c9a84c', fontWeight: 700, margin: '0 0 2px', textTransform: 'uppercase', letterSpacing: 0.5 }}>Published on</p>
+              <p style={{ fontSize: 11, color: '#666', margin: '0 0 10px' }}>Paste the live listing link for each portal. At least one valid link is needed to set the listing Active.</p>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {CHANNELS.map(c => {
+                  const val = form[c.field] as string;
+                  const chk = val.trim() ? validatePublicationUrl(c.id, val) : null;
+                  return (
+                    <div key={c.id}>
+                      {label(c.label)}
+                      <input value={val} onChange={e => set(c.field, e.target.value)} placeholder={c.hint}
+                        style={inp(chk && !chk.ok ? { borderColor: '#f43f5e' } : chk?.ok ? { borderColor: '#166534' } : undefined)} />
+                      {chk && !chk.ok && <p style={{ fontSize: 11, color: '#f43f5e', margin: '3px 0 0' }}>{chk.error}</p>}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -592,6 +632,20 @@ function PropertyDrawer({ p, onClose, onEdit, onDelete }: {
             </div>
           )}
 
+          {publishedChannels(p).length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
+              {CHANNELS.filter(c => publishedChannels(p).includes(c.id)).map(c => (
+                <a key={c.id} href={p[c.field] as string} target="_blank" rel="noopener noreferrer"
+                  style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #1e3a5f', background: '#0c2a4a', color: '#60a5fa', textDecoration: 'none' }}>
+                  Published · {c.label} ↗
+                </a>
+              ))}
+            </div>
+          )}
+          {p.status === 'active' && publishedChannels(p).length === 0 && (
+            <p style={{ fontSize: 11, color: '#f59e0b', marginTop: 12 }}>Active but no valid published link — open Edit Listing to add one or set it to Draft.</p>
+          )}
+
           {(p.master_code || p.smart_code || p.contact_name || p.contact_phone || p.media_link) && (
             <div style={{ marginTop: 12, padding: 12, background: '#0d0d0d', borderRadius: 8, fontSize: 12, color: '#888', lineHeight: 1.7 }}>
               {p.master_code && <div style={{ fontFamily: 'monospace', color: '#60a5fa' }}>{p.master_code}</div>}
@@ -703,6 +757,9 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
       source:        form.source,
       source_url:    str(form.source_url),
       status:        form.status,
+      published_pf_url:    str(form.published_pf_url),
+      published_ql_url:    str(form.published_ql_url),
+      published_other_url: str(form.published_other_url),
       images:        images ?? [],
     };
     const res = await authedFetch('/api/properties', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -728,8 +785,12 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
       compound:      str(form.compound),
       description:   str(form.description),
       source_url:    str(form.source_url),
-      status:        form.status,
+      published_pf_url:    str(form.published_pf_url),
+      published_ql_url:    str(form.published_ql_url),
+      published_other_url: str(form.published_other_url),
     };
+    // Leased / Sold are owned by Synergy Operations — never sent from Edit Listing
+    if (!OPS_OWNED_STATUSES.includes(form.status)) body.status = form.status;
     const res = await authedFetch(`/api/properties/${editing.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok) { const j = await res.json(); throw new Error(j.error); }
     setEditing(null); setDrawer(null); await load();

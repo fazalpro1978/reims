@@ -3,6 +3,7 @@ import { runMatchingEngine, UnitRow, InquiryPayload } from '@/lib/matchingEngine
 import { registry } from '@/lib/registryClient';
 import { auditAllPortals, PortalAudit, PortalId } from '@/lib/portalReadiness';
 import { canDraft } from '@/lib/listingDraft';
+import { publishedChannels, Channel } from '@/lib/publication';
 
 const TERMINAL = ['won', 'lost', 'cancelled', 'closed'];
 export const UNIT_COLS =
@@ -48,6 +49,8 @@ export interface DemandUnit {
   media_url: string | null;
   audit: Record<PortalId, PortalAudit>;
   listed: boolean;
+  // Marketing state of the linked /properties listing — drives Promote / Draft / Published in the UI
+  listing: { id: string; ref_no: string; status: string; published: Channel[]; urls: Partial<Record<Channel, string>> } | null;
 }
 
 const BANDS: [string, number, number][] = [['< 4,000', 0, 4000], ['4,000–6,000', 4000, 6000], ['6,000–8,000', 6000, 8000], ['8,000–12,000', 8000, 12000], ['12,000+', 12000, Infinity]];
@@ -102,12 +105,17 @@ export async function buildDemand(admin: SupabaseClient, limit: number) {
     })
     .slice(0, limit);
 
-  const [zones, contacts, listedRes] = await Promise.all([
+  const listingQuery = async (cols: string) =>
+    admin.from('properties').select(cols).in('unit_id', ranked.map(u => u.id));
+  const [zones, contacts, first] = await Promise.all([
     zoneNames(ranked.map(u => u.zone_code)),
     contactsFor(admin, ranked.map(u => u.id)),
-    admin.from('properties').select('unit_id').in('unit_id', ranked.map(u => u.id)),
+    listingQuery('id, unit_id, ref_no, status, published_pf_url, published_ql_url, published_other_url'),
   ]);
-  const listed = new Set<string>(((listedRes.error ? [] : listedRes.data) ?? []).map((r: Row) => r.unit_id));
+  // Fall back if the publication migration has not been run yet (columns missing)
+  const listedRes = first.error ? await listingQuery('id, unit_id, ref_no, status') : first;
+  const listings = new Map<string, Row>();
+  ((listedRes.error ? [] : listedRes.data) ?? []).forEach((r: unknown) => listings.set((r as Row).unit_id, r as Row));
 
   const rows: DemandUnit[] = ranked.map(u => {
     const s = score.get(u.id)!;
@@ -119,7 +127,13 @@ export async function buildDemand(admin: SupabaseClient, limit: number) {
       demand: { total: s.t1 + s.t2 + s.t3, tier1: s.t1, tier2: s.t2, tier3: s.t3 },
       contact: c, media_url: u.media_url,
       audit: auditAllPortals({ unit: u, zoneName, contactName: c.name, contactPhone: c.phone, hasDraft: canDraft({ type: u.type, config: u.config }) }),
-      listed: listed.has(u.id),
+      listed: listings.has(u.id),
+      listing: (() => {
+        const l = listings.get(u.id); if (!l) return null;
+        const published = publishedChannels(l);
+        return { id: l.id, ref_no: l.ref_no, status: l.status, published,
+          urls: { pf: l.published_pf_url ?? undefined, ql: l.published_ql_url ?? undefined, other: l.published_other_url ?? undefined } };
+      })(),
     };
   });
   return { patterns, units: rows };

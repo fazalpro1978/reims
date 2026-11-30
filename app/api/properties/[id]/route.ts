@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
+import { applyPublicationGate } from '@/lib/publicationGate';
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -31,6 +32,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     for (const k of patchable) {
       if (k in body) allowed[k] = body[k] ?? null;
     }
+
+    // Publication gate — validated against the stored listing so clearing the last link of an Active listing is also refused.
+    const { data: existing, error: exErr } = await admin
+      .from('properties')
+      .select('status, published_pf_url, published_ql_url, published_other_url')
+      .eq('id', params.id)
+      .maybeSingle();
+    if (exErr) return NextResponse.json({ error: 'Publication gate needs the 20261130_properties_publication migration' }, { status: 503 });
+    if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    const gate = applyPublicationGate(body, existing, auth.auth.fullName);
+    if ('error' in gate) return gate.error;
+    Object.assign(allowed, gate.fields);
 
     const { data, error } = await admin
       .from('properties')

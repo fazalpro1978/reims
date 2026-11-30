@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/serverAuth';
+import { validatePublicationUrl } from '@/lib/publication';
 import { createClient } from '@supabase/supabase-js';
 
 const admin = createClient(
@@ -152,7 +153,10 @@ export async function POST(req: NextRequest) {
         location:      meta.location,
         description:   meta.description,
         images:        meta.image ? [meta.image] : [],
-        status:        'active',
+        // Active only with a valid PF listing link as proof (publication gate)
+        ...(validatePublicationUrl('pf', url).ok
+          ? { status: 'active', published_pf_url: url, published_at: new Date().toISOString(), published_by: 'PropertyFinder sync' }
+          : { status: 'inactive' }),
         synced_at:     new Date().toISOString(),
       };
     });

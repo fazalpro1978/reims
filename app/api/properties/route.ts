@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
+import { applyPublicationGate } from '@/lib/publicationGate';
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -42,6 +43,12 @@ export async function POST(req: NextRequest) {
     for (const f of fields) {
       if (f in body) row[f] = body[f] ?? null;
     }
+
+    // Publication gate: Active needs a valid PF / QL / Other link. New listings default to a draft.
+    if (!('status' in body)) row.status = 'inactive';
+    const gate = applyPublicationGate({ ...body, status: row.status }, null, auth.auth.fullName);
+    if ('error' in gate) return gate.error;
+    Object.assign(row, gate.fields);
 
     const { data, error } = await admin
       .from('properties')

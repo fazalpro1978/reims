@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedFetch } from '../lib/authedFetch';
 import { PORTALS, PortalId, PortalAudit } from '../lib/portalReadiness';
+import { Channel, CHANNELS } from '../lib/publication';
 
 interface DemandUnit {
   id: string; master_code: string | null; smart_code: string | null; property: string | null; unit_no: string | null;
@@ -12,6 +13,7 @@ interface DemandUnit {
   media_url: string | null;
   audit: Record<PortalId, PortalAudit>;
   listed: boolean;
+  listing: { id: string; ref_no: string; status: string; published: Channel[]; urls: Partial<Record<Channel, string>> } | null;
 }
 interface Tally { label: string; count: number; stock?: number }
 interface Patterns {
@@ -23,7 +25,14 @@ const Tick = ({ ok, title }: { ok: boolean; title?: string }) => (
   <span title={title} className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold ${ok ? 'bg-[#052e16] text-[#4ade80]' : 'bg-[#2a0d12] text-[#f43f5e]'}`}>{ok ? '✓' : '✗'}</span>
 );
 
-function Readiness({ a, provisional }: { a: PortalAudit; provisional: boolean }) {
+function Readiness({ a, provisional, publishedUrl }: { a: PortalAudit; provisional: boolean; publishedUrl?: string }) {
+  if (publishedUrl) {
+    return (
+      <a href={publishedUrl} target="_blank" rel="noopener noreferrer" title="Open the published listing" className="flex flex-col gap-1 items-start">
+        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-[#0c2a4a] text-[#60a5fa]">Published ↗</span>
+      </a>
+    );
+  }
   const tip = [
     a.missingRequired.length ? `Missing (required): ${a.missingRequired.join(', ')}` : 'All required fields present',
     a.missingRecommended.length ? `Recommended: ${a.missingRecommended.join(', ')}` : '',
@@ -85,7 +94,7 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
       setMsg(m => ({ ...m, [u.id]: res.ok
         ? `Draft ${json.property?.ref_no ?? ''} created${json.unmappedAmenities?.length ? ` · unmapped amenities: ${json.unmappedAmenities.join(', ')}` : ''}`
         : json.error }));
-      setData(d => d && ({ ...d, units: d.units.map(x => x.id === u.id ? { ...x, listed: true } : x) }));
+      setData(d => d && ({ ...d, units: d.units.map(x => x.id === u.id ? { ...x, listed: true, listing: x.listing ?? { id: json.property?.id ?? '', ref_no: json.property?.ref_no ?? json.property?.ref_no ?? 'Draft', status: 'inactive', published: [], urls: {} } } : x) }));
       if (res.ok) onPromoted?.();
     } else {
       setMsg(m => ({ ...m, [u.id]: json.error ?? 'Failed' }));
@@ -168,9 +177,11 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
                       <div className="text-[#c9a84c] font-bold">{u.demand.total}</div>
                       <div className="text-[10px] text-[#666]">best {u.demand.tier1} · good {u.demand.tier2} · fair {u.demand.tier3}</div>
                     </td>
-                    {PORTALS.map(pt => (
-                      <td key={pt.id} className="px-3 py-2.5"><Readiness a={u.audit[pt.id]} provisional={pt.provisional} /></td>
-                    ))}
+                    {PORTALS.map(pt => {
+                      const ch: Channel = pt.id === 'propertyfinder' ? 'pf' : 'ql';
+                      const live = u.listing?.status === 'active' && u.listing.published.includes(ch) ? u.listing.urls[ch] : undefined;
+                      return <td key={pt.id} className="px-3 py-2.5"><Readiness a={u.audit[pt.id]} provisional={pt.provisional} publishedUrl={live} /></td>;
+                    })}
                     <td className="px-3 py-2.5 text-center"><Tick ok={infoOk} title={infoOk ? 'Complete info' : `Missing: ${missing.join(', ')}`} /></td>
                     <td className="px-3 py-2.5 text-center">
                       <div className="flex items-center justify-center gap-1">
@@ -184,12 +195,43 @@ export default function DemandReadiness({ onPromoted }: { onPromoted?: () => voi
                         : <span className="text-[#f43f5e]">none</span>}
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      {u.listed
-                        ? <span className="text-[10px] text-[#4ade80]">Listed</span>
-                        : <button onClick={() => promote(u)} disabled={busy === u.id}
+                      {(() => {
+                        const l = u.listing;
+                        // Published = Active with at least one valid PF / QL / Other link
+                        if (l && l.status === 'active' && l.published.length > 0) {
+                          return (
+                            <div className="flex flex-col items-end gap-1">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-[#0c2a4a] text-[#60a5fa]">Published</span>
+                              <div className="flex gap-1">
+                                {CHANNELS.filter(c => l.published.includes(c.id)).map(c => (
+                                  <a key={c.id} href={l.urls[c.id]} target="_blank" rel="noopener noreferrer" title={`${c.label} — open listing`}
+                                    className="text-[9px] px-1.5 py-0.5 rounded border border-[#1e3a5f] text-[#60a5fa] hover:bg-[#0c2a4a]">
+                                    {c.id === 'pf' ? 'PF' : c.id === 'ql' ? 'QL' : 'Other'} ↗
+                                  </a>
+                                ))}
+                              </div>
+                              <span className="text-[10px] text-[#555]">{l.ref_no}</span>
+                            </div>
+                          );
+                        }
+                        // Draft exists but not yet published
+                        if (l || u.listed) {
+                          return (
+                            <div className="flex flex-col items-end gap-0.5">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-[#2a1a05] text-[#f59e0b]">
+                                {l?.status === 'active' ? 'Active · needs link' : 'Draft'}
+                              </span>
+                              {l && <span className="text-[10px] text-[#555]">{l.ref_no} — publish from Listings</span>}
+                            </div>
+                          );
+                        }
+                        return (
+                          <button onClick={() => promote(u)} disabled={busy === u.id}
                             className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] disabled:opacity-50">
                             {busy === u.id ? '…' : 'Promote →'}
-                          </button>}
+                          </button>
+                        );
+                      })()}
                       {msg[u.id] && <div className="text-[10px] text-[#888] mt-1 max-w-[180px] whitespace-normal ml-auto">{msg[u.id]}</div>}
                     </td>
                   </tr>
