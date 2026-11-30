@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  CHANNELS, cleanPublicationInput, hasValidPublication, OPS_OWNED_STATUSES, PUBLISH_BLOCKED_MESSAGE, PublicationUrls,
+  CHANNELS, cleanPublicationInput, hasValidPublication, PUBLISH_BLOCKED_MESSAGE, PublicationUrls,
 } from '@/lib/publication';
 
 type Existing = (PublicationUrls & { status?: string | null }) | null;
@@ -20,9 +20,9 @@ export function applyPublicationGate(
   const prevStatus = existing?.status ?? null;
   const nextStatus = typeof body.status === 'string' ? body.status : prevStatus ?? 'inactive';
 
-  // Leased / sold belong to Synergy Operations — not settable from Edit Listing (unchanged values are fine).
-  if (typeof body.status === 'string' && OPS_OWNED_STATUSES.includes(body.status) && body.status !== prevStatus) {
-    return { error: NextResponse.json({ error: 'Leased and Sold are managed in Synergy Operations, not in Edit Listing', code: 'STATUS_OWNED_BY_OPERATIONS' }, { status: 400 }) };
+  // Listings are only Active or Inactive (Draft). Leased/Sold are not listing statuses.
+  if (typeof body.status === 'string' && body.status !== 'active' && body.status !== 'inactive') {
+    return { error: NextResponse.json({ error: 'Status must be Active or Inactive', code: 'INVALID_STATUS' }, { status: 400 }) };
   }
 
   const merged: PublicationUrls = {};

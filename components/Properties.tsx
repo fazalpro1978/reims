@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { authedFetch } from '../lib/authedFetch';
 import TopBar from './TopBar';
 import DemandReadiness from './DemandReadiness';
-import { CHANNELS, validatePublicationUrl, hasValidPublication, publishedChannels, OPS_OWNED_STATUSES } from '../lib/publication';
+import { CHANNELS, validatePublicationUrl, hasValidPublication, publishedChannels } from '../lib/publication';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,7 +30,7 @@ interface Property {
   source: 'propertyfinder' | 'instagram' | 'tiktok' | 'manual' | 'inventory';
   source_url: string | null;
   source_ref: string | null;
-  status: 'active' | 'leased' | 'sold' | 'inactive';
+  status: 'active' | 'inactive';
   featured: boolean;
   synced_at: string | null;
   published_pf_url?: string | null;
@@ -51,7 +51,7 @@ interface Property {
 
 type ListingType = 'all' | 'rent' | 'sale';
 type SourceFilter = 'all' | 'propertyfinder' | 'instagram' | 'tiktok' | 'manual' | 'inventory';
-type StatusFilter = 'all' | 'active' | 'leased' | 'sold' | 'inactive';
+type StatusFilter = 'all' | 'active' | 'inactive';
 
 interface FormState {
   title: string;
@@ -69,7 +69,7 @@ interface FormState {
   description: string;
   source: 'propertyfinder' | 'instagram' | 'tiktok' | 'manual' | 'inventory';
   source_url: string;
-  status: 'active' | 'leased' | 'sold' | 'inactive';
+  status: 'active' | 'inactive';
   published_pf_url: string;
   published_ql_url: string;
   published_other_url: string;
@@ -95,8 +95,6 @@ const SOURCE_META: Record<Property['source'], { label: string; color: string; bg
 
 const STATUS_META: Record<Property['status'], { label: string; color: string }> = {
   active:   { label: 'Active',   color: '#4ade80' },
-  leased:   { label: 'Leased',   color: '#c9a84c' },
-  sold:     { label: 'Sold',     color: '#f43f5e' },
   inactive: { label: 'Inactive', color: '#6b7280' },
 };
 
@@ -411,16 +409,10 @@ function PropertyForm({
               </div>
               <div>
                 {label('Publication')}
-                {OPS_OWNED_STATUSES.includes(form.status) ? (
-                  <p style={{ fontSize: 12, color: '#f59e0b', margin: 0, lineHeight: 1.5 }}>
-                    {form.status.charAt(0).toUpperCase() + form.status.slice(1)} — managed in Synergy Operations
-                  </p>
-                ) : (
-                  <select value={form.status} onChange={e => set('status', e.target.value as Property['status'])} style={inp()}>
-                    <option value="inactive">Draft (not published)</option>
-                    <option value="active" disabled={!canPublish}>Active — published{canPublish ? '' : ' (add a valid link below)'}</option>
-                  </select>
-                )}
+                <select value={form.status} onChange={e => set('status', e.target.value as Property['status'])} style={inp()}>
+                  <option value="inactive">Draft (not published)</option>
+                  <option value="active" disabled={!canPublish}>Active — published{canPublish ? '' : ' (add a valid link below)'}</option>
+                </select>
               </div>
             </div>
 
@@ -789,8 +781,7 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
       published_ql_url:    str(form.published_ql_url),
       published_other_url: str(form.published_other_url),
     };
-    // Leased / Sold are owned by Synergy Operations — never sent from Edit Listing
-    if (!OPS_OWNED_STATUSES.includes(form.status)) body.status = form.status;
+    body.status = form.status;
     const res = await authedFetch(`/api/properties/${editing.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok) { const j = await res.json(); throw new Error(j.error); }
     setEditing(null); setDrawer(null); await load();
@@ -822,7 +813,7 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
 
   const sources: SourceFilter[] = ['all', 'propertyfinder', 'instagram', 'tiktok', 'manual', 'inventory'];
   const types:   ListingType[]  = ['all', 'rent', 'sale'];
-  const statuses: StatusFilter[] = ['all', 'active', 'leased', 'sold', 'inactive'];
+  const statuses: StatusFilter[] = ['all', 'active', 'inactive'];
 
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none',
