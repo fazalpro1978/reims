@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback, CSSProperties } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import { REPORT_CATEGORIES } from '@/lib/reportSchema';
+import { useAuth } from '@/contexts/AuthContext';
+import { PRESETS, PresetId, Period } from '@/lib/executiveReportMeta';
 
 interface Props {
   onClose: () => void;
@@ -30,6 +32,12 @@ export default function ReportExportModal({ onClose }: Props) {
   const [unitCount,    setUnitCount]    = useState<number | null>(null);
   const [downloading,  setDownloading]  = useState(false);
   const [error,        setError]        = useState<string | null>(null);
+  const { role } = useAuth();
+  const isExec = role === 'administrator' || role === 'superuser';
+  const [preset,       setPreset]       = useState<PresetId | null>(null);
+  const [period,       setPeriod]       = useState<Period>('all');
+  const [vacantOnly,   setVacantOnly]   = useState(false);
+  const [activeOnly,   setActiveOnly]   = useState(false);
 
   // Fetch preview count once on mount
   useEffect(() => {
@@ -106,6 +114,20 @@ export default function ReportExportModal({ onClose }: Props) {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error('Session expired — please log in again.');
 
+      if (preset) {
+        const r = await fetch('/api/reports/executive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ preset, period, vacantOnly, activePipelineOnly: activeOnly }),
+        });
+        if (!r.ok) { const j = await r.json().catch(() => ({})) as { error?: string }; throw new Error(j.error ?? 'Report failed'); }
+        const b = await r.blob();
+        const name = (r.headers.get('Content-Disposition') ?? '').match(/filename="([^"]+)"/)?.[1] ?? 'REIMS-Executive.xlsx';
+        const href = URL.createObjectURL(b); const el = document.createElement('a');
+        el.href = href; el.download = name; document.body.appendChild(el); el.click(); el.remove(); URL.revokeObjectURL(href);
+        onClose(); return;
+      }
+
       const categories    = REPORT_CATEGORIES
         .filter(c => (selected[c.key]?.size ?? 0) > 0)
         .map(c => c.key);
@@ -118,7 +140,7 @@ export default function ReportExportModal({ onClose }: Props) {
           'Content-Type':  'application/json',
           Authorization:   `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ categories, selectedCols }),
+        body: JSON.stringify({ categories, selectedCols, period, vacantOnly }),
       });
 
       if (!res.ok) {
@@ -193,6 +215,33 @@ export default function ReportExportModal({ onClose }: Props) {
             <button onClick={selectAll}   style={ghostBtn}>Select All</button>
             <button onClick={deselectAll} style={ghostBtn}>Deselect All</button>
             <button onClick={onClose} style={{ ...ghostBtn, padding: '5px 8px', color: MUTED }}>✕</button>
+          </div>
+        </div>
+
+        {/* ── CEO presets + scope ── */}
+        <div style={{ padding: '12px 24px', borderBottom: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {isExec && (
+            <div>
+              <div style={{ fontSize: 10, color: MUTED, letterSpacing: '.08em', textTransform: 'uppercase', marginBottom: 6 }}>CEO Executive Presets · multi-sheet XLSX</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {PRESETS.map(p => (
+                  <button key={p.id} title={p.blurb} onClick={() => setPreset(preset === p.id ? null : p.id)}
+                    style={{ ...ghostBtn, ...(preset === p.id ? { borderColor: GOLD, color: GOLD, background: 'rgba(201,168,76,.1)' } : {}) }}>
+                    {p.title}
+                  </button>
+                ))}
+              </div>
+              {preset && <div style={{ fontSize: 11, color: MUTED, marginTop: 6 }}>{PRESETS.find(p => p.id === preset)!.blurb}. Sheet 1 = KPI roll-ups, Sheet 2 = underlying records. Column selection below is not used for presets.</div>}
+            </div>
+          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            <span style={{ fontSize: 10, color: MUTED, letterSpacing: '.08em', textTransform: 'uppercase', marginRight: 4 }}>Scope</span>
+            {(['all', 'mtd', 'qtd', 'ytd'] as Period[]).map(pd => (
+              <button key={pd} onClick={() => setPeriod(pd)} style={{ ...ghostBtn, padding: '4px 10px', ...(period === pd ? { borderColor: GOLD, color: GOLD } : {}) }}>{pd === 'all' ? 'All' : pd.toUpperCase()}</button>
+            ))}
+            <button onClick={() => setVacantOnly(v => !v)} style={{ ...ghostBtn, padding: '4px 10px', ...(vacantOnly ? { borderColor: GOLD, color: GOLD } : {}) }}>Vacant Only</button>
+            {isExec && <button onClick={() => setActiveOnly(v => !v)} style={{ ...ghostBtn, padding: '4px 10px', ...(activeOnly ? { borderColor: GOLD, color: GOLD } : {}) }}>Active Pipeline Only</button>}
+            {period !== 'all' && <span style={{ fontSize: 10, color: MUTED }}>Units: last updated in period · Inquiries: created in period</span>}
           </div>
         </div>
 
@@ -330,18 +379,18 @@ export default function ReportExportModal({ onClose }: Props) {
             <button onClick={onClose} style={ghostBtn}>Cancel</button>
             <button
               onClick={handleDownload}
-              disabled={downloading || selectedCatsCount === 0}
+              disabled={downloading || (!preset && selectedCatsCount === 0)}
               style={{
                 padding: '8px 20px', borderRadius: 8,
                 fontSize: 11, fontWeight: 700, letterSpacing: '.04em',
-                textTransform: 'uppercase', cursor: downloading || selectedCatsCount === 0 ? 'not-allowed' : 'pointer',
+                textTransform: 'uppercase', cursor: downloading || (!preset && selectedCatsCount === 0) ? 'not-allowed' : 'pointer',
                 border: `1px solid ${GOLD}`,
-                background: downloading || selectedCatsCount === 0 ? 'rgba(201,168,76,.06)' : 'rgba(201,168,76,.14)',
-                color: downloading || selectedCatsCount === 0 ? MUTED : GOLD,
+                background: downloading || (!preset && selectedCatsCount === 0) ? 'rgba(201,168,76,.06)' : 'rgba(201,168,76,.14)',
+                color: downloading || (!preset && selectedCatsCount === 0) ? MUTED : GOLD,
                 transition: 'all .12s',
               }}
             >
-              {downloading ? 'Exporting…' : '⬇ Download CSV'}
+              {downloading ? 'Exporting…' : preset ? '⬇ Download XLSX' : '⬇ Download CSV'}
             </button>
           </div>
         </div>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
 import { resolveColumns } from '@/lib/reportSchema';
+import { periodStart, Period } from '@/lib/executiveReport';
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -39,9 +40,12 @@ export async function POST(req: NextRequest) {
   const body = await req.json() as {
     categories:   string[];
     selectedCols?: Record<string, string[]>;
+    period?:      string;
+    vacantOnly?:  boolean;
   };
 
   const { categories = [], selectedCols } = body;
+  const since = periodStart((['mtd', 'qtd', 'ytd'].includes(body.period ?? '') ? body.period : 'all') as Period);
 
   if (!categories.length) {
     return NextResponse.json({ error: 'At least one category must be selected' }, { status: 400 });
@@ -54,15 +58,17 @@ export async function POST(req: NextRequest) {
 
   const dbSelect = cols.map(c => c.dbCol).join(', ');
 
-  const { data, error } = await admin
-    .from('units')
-    .select(dbSelect)
-    .order('property', { ascending: true })
-    .order('unit_no',  { ascending: true });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  const rows = data ?? [];
+  // Page through all rows (a single request is capped at 1,000) — scope filters applied server-side
+  const rows: unknown[] = [];
+  for (let from = 0; ; from += 1000) {
+    let q = admin.from('units').select(dbSelect).order('property', { ascending: true }).order('unit_no', { ascending: true }).range(from, from + 999);
+    if (since)            q = q.gte('updated_at', since.toISOString());
+    if (body.vacantOnly)  q = q.eq('status', 'Available');
+    const { data, error } = await q;
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
 
   // Build CSV
   const header = cols.map(c => csvCell(c.label)).join(',');
