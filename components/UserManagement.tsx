@@ -10,6 +10,7 @@ const supabase = createClient(
 );
 
 const ROLES = ['superuser','administrator','staff','agent','public'] as const;
+const CREATE_ROLES = ['superuser','administrator','staff','agent','broker','third_party','public'] as const;
 type Role = typeof ROLES[number];
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -41,6 +42,14 @@ export default function UserManagement() {
   const [introducing, setIntroducing] = useState<string | null>(null);
   const [introMsg,    setIntroMsg  ] = useState<{ id: string; ok: boolean } | null>(null);
   const [error,       setError     ] = useState('');
+  const [showAdd,   setShowAdd   ] = useState(false);
+  const [addForm,   setAddForm   ] = useState({ email: '', full_name: '', role: 'staff', reims: true, dinges: false });
+  const [adding,    setAdding    ] = useState(false);
+  const [addErr,    setAddErr    ] = useState('');
+  const [delTarget, setDelTarget ] = useState<UserRow | null>(null);
+  const [delConfirm, setDelConfirm] = useState('');
+  const [deleting,  setDeleting  ] = useState(false);
+  const [delErr,    setDelErr    ] = useState('');
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -85,6 +94,43 @@ export default function UserManagement() {
   const canAssignSuperuser = me?.role === 'superuser';
   const isSuperuser        = me?.role === 'superuser';
 
+  async function addUser() {
+    setAdding(true); setAddErr('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ email: addForm.email, full_name: addForm.full_name, role: addForm.role,
+          platforms: [addForm.reims && 'reims', addForm.dinges && 'dinges'].filter(Boolean) }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { setAddErr(json.error ?? 'Could not add user'); return; }
+      setUsers(prev => [...prev, json.user]);
+      setShowAdd(false);
+      setAddForm({ email: '', full_name: '', role: 'staff', reims: true, dinges: false });
+    } catch (e) { setAddErr(e instanceof Error ? e.message : 'Network error'); }
+    finally { setAdding(false); }
+  }
+
+  async function deleteUser() {
+    if (!delTarget) return;
+    setDeleting(true); setDelErr('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/admin/users', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ id: delTarget.id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { setDelErr(json.error ?? 'Delete failed'); return; }
+      setUsers(prev => prev.filter(u => u.id !== delTarget.id));
+      setDelTarget(null); setDelConfirm('');
+    } catch (e) { setDelErr(e instanceof Error ? e.message : 'Network error'); }
+    finally { setDeleting(false); }
+  }
+
   async function sendIntro(id: string) {
     setIntroducing(id); setIntroMsg(null); setError('');
     try {
@@ -120,6 +166,13 @@ export default function UserManagement() {
         </div>
       )}
 
+      {isSuperuser && (
+        <div className="flex justify-end mb-3">
+          <button onClick={() => { setShowAdd(true); setAddErr(''); }}
+            className="px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] transition-colors">+ Add User</button>
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-[#1e1e1e]">
         <table className="w-full text-sm">
           <thead>
@@ -129,7 +182,7 @@ export default function UserManagement() {
               <th className="text-left px-4 py-3 w-[160px]">Role</th>
               <th className="text-left px-4 py-3">Platforms</th>
               <th className="text-center px-4 py-3 w-[90px]">Status</th>
-              {isSuperuser && <th className="text-center px-4 py-3 w-[60px]"></th>}
+              {isSuperuser && <th className="text-center px-4 py-3 w-[90px]"></th>}
             </tr>
           </thead>
           <tbody>
@@ -217,7 +270,7 @@ export default function UserManagement() {
                   </td>
 
                   {isSuperuser && (
-                    <td className="px-4 py-3 text-center">
+                    <td className="px-4 py-3 text-center whitespace-nowrap">
                       <button
                         disabled={isSelf || introducing === u.id}
                         onClick={() => sendIntro(u.id)}
@@ -237,6 +290,14 @@ export default function UserManagement() {
                           <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><rect x="2" y="4" width="16" height="13" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M2 7l8 5 8-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
                         )}
                       </button>
+                      <button
+                        disabled={isSelf}
+                        onClick={() => { setDelTarget(u); setDelConfirm(''); setDelErr(''); }}
+                        title={isSelf ? 'You cannot delete yourself' : 'Delete user'}
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center ml-1 transition-all disabled:opacity-30 disabled:cursor-not-allowed text-[#555] hover:text-[#ef4444] hover:bg-[#ef444418]"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                      </button>
                     </td>
                   )}
                 </tr>
@@ -247,7 +308,7 @@ export default function UserManagement() {
 
         {users.length === 0 && (
           <div className="text-center py-12 text-[#444] text-sm">
-            No users found. Invite users via the Supabase Dashboard.
+            No users found.
           </div>
         )}
       </div>
@@ -255,6 +316,51 @@ export default function UserManagement() {
       <p className="text-[11px] text-[#444] mt-4">
         Only Superuser is authorised to invite new users.
       </p>
+
+      {showAdd && (
+        <div onClick={e => { if (e.target === e.currentTarget) setShowAdd(false); }} className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.7)' }}>
+          <div className="w-full max-w-md rounded-2xl border border-[#1e1e1e] bg-[#0d0d0d] p-5 space-y-3">
+            <h3 className="text-base font-bold text-[#c9a84c]">Add User</h3>
+            <p className="text-xs text-[#666]">The account is created active and approved. No password is set here — the user sets their own with <strong>Forgot Password</strong> (use the intro email button afterwards).</p>
+            <input value={addForm.full_name} onChange={e => setAddForm(f => ({ ...f, full_name: e.target.value }))} placeholder="Full name"
+              className="w-full bg-[#111] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm text-[#ddd] focus:outline-none focus:border-[#c9a84c]" />
+            <input value={addForm.email} onChange={e => setAddForm(f => ({ ...f, email: e.target.value }))} placeholder="Email" type="email"
+              className="w-full bg-[#111] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm text-[#ddd] focus:outline-none focus:border-[#c9a84c]" />
+            <select value={addForm.role} onChange={e => setAddForm(f => ({ ...f, role: e.target.value }))}
+              className="w-full bg-[#111] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm text-[#ddd] focus:outline-none focus:border-[#c9a84c]">
+              {CREATE_ROLES.map(r => <option key={r} value={r}>{r === 'third_party' ? 'Third Party' : r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
+            </select>
+            <div className="flex gap-4 text-xs text-[#aaa]">
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={addForm.reims} onChange={e => setAddForm(f => ({ ...f, reims: e.target.checked }))} /> REIMS</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={addForm.dinges} onChange={e => setAddForm(f => ({ ...f, dinges: e.target.checked }))} /> AXIOM</label>
+            </div>
+            {addErr && <p className="text-xs text-red-400">{addErr}</p>}
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setShowAdd(false)} className="px-3 py-2 rounded-lg text-sm border border-[#2a2a2a] text-[#888]">Cancel</button>
+              <button onClick={addUser} disabled={adding || !addForm.email.trim() || !addForm.full_name.trim()}
+                className="px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] disabled:opacity-50">{adding ? 'Adding…' : 'Add User'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {delTarget && (
+        <div onClick={e => { if (e.target === e.currentTarget) setDelTarget(null); }} className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.7)' }}>
+          <div className="w-full max-w-md rounded-2xl border border-[#3a1a1a] bg-[#0d0d0d] p-5 space-y-3">
+            <h3 className="text-base font-bold text-[#ef4444]">Delete user permanently?</h3>
+            <p className="text-xs text-[#aaa]">This removes <strong>{delTarget.full_name ?? delTarget.email}</strong> ({delTarget.email}) and their sign-in. It cannot be undone. To keep their history and just block access, set them <strong>Inactive</strong> instead.</p>
+            <p className="text-xs text-[#666]">Type the email to confirm:</p>
+            <input value={delConfirm} onChange={e => setDelConfirm(e.target.value)} placeholder={delTarget.email}
+              className="w-full bg-[#111] border border-[#2a2a2a] rounded-lg px-3 py-2 text-sm text-[#ddd] font-mono focus:outline-none focus:border-[#ef4444]" />
+            {delErr && <p className="text-xs text-red-400">{delErr}</p>}
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setDelTarget(null)} className="px-3 py-2 rounded-lg text-sm border border-[#2a2a2a] text-[#888]">Cancel</button>
+              <button onClick={deleteUser} disabled={deleting || delConfirm.trim().toLowerCase() !== delTarget.email.toLowerCase()}
+                className="px-3 py-2 rounded-lg text-sm font-bold bg-[#ef4444] text-white disabled:opacity-40">{deleting ? 'Deleting…' : 'Delete'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

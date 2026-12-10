@@ -248,3 +248,72 @@ export async function PUT(req: NextRequest) {
 
   return NextResponse.json({ user: data });
 }
+
+// ── Superuser-only: add / delete ──────────────────────────────────────────────
+const CREATABLE_ROLES = ['superuser', 'administrator', 'staff', 'agent', 'broker', 'third_party', 'public'];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// POST /api/admin/users — create an approved, active account (no password is typed or shown:
+// a random one is set server-side and the user sets their own via "Forgot Password").
+// Body: { email, full_name, role, platforms?: string[] }
+export async function POST(req: NextRequest) {
+  const caller = await assertAdmin(req);
+  if (!caller || caller.role !== 'superuser') return NextResponse.json({ error: 'Only a superuser can add users' }, { status: 403 });
+
+  const body = await req.json().catch(() => ({})) as { email?: string; full_name?: string; role?: string; platforms?: string[] };
+  const email = (body.email ?? '').trim().toLowerCase();
+  const fullName = (body.full_name ?? '').trim();
+  const role = body.role ?? '';
+  if (!EMAIL_RE.test(email)) return NextResponse.json({ error: 'A valid email is required' }, { status: 400 });
+  if (!fullName) return NextResponse.json({ error: 'Full name is required' }, { status: 400 });
+  if (!CREATABLE_ROLES.includes(role)) return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+  const platforms = (Array.isArray(body.platforms) ? body.platforms : ['reims']).filter(p => ['reims', 'dinges'].includes(p));
+
+  const sb = adminClient();
+  const { data: created, error: cErr } = await sb.auth.admin.createUser({
+    email,
+    password: crypto.randomUUID() + 'aA1!' + crypto.randomUUID(),
+    email_confirm: true,
+    user_metadata: { full_name: fullName, created_by_superuser: true },
+  });
+  if (cErr || !created?.user) {
+    const msg = cErr?.message ?? 'Could not create user';
+    return NextResponse.json({ error: /already/i.test(msg) ? 'An account with this email already exists' : msg }, { status: 400 });
+  }
+
+  const row = {
+    id: created.user.id, email, full_name: fullName, role, platforms,
+    is_active: true, registration_status: 'approved',
+    axiom_upload_authorised: ['superuser', 'administrator'].includes(role) || platforms.includes('dinges'),
+  };
+  const { data: profile, error: pErr } = await sb.from('profiles').upsert(row, { onConflict: 'id' }).select().single();
+  if (pErr) {
+    await sb.auth.admin.deleteUser(created.user.id).catch(() => {});   // do not leave a half-created account
+    return NextResponse.json({ error: 'Could not create the profile — nothing was added' }, { status: 500 });
+  }
+  return NextResponse.json({ user: profile }, { status: 201 });
+}
+
+// DELETE /api/admin/users — permanently delete a user (superuser only). Body: { id }
+export async function DELETE(req: NextRequest) {
+  const caller = await assertAdmin(req);
+  if (!caller || caller.role !== 'superuser') return NextResponse.json({ error: 'Only a superuser can delete users' }, { status: 403 });
+
+  const { id } = await req.json().catch(() => ({})) as { id?: string };
+  if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+  if (id === caller.uid) return NextResponse.json({ error: 'You cannot delete your own account' }, { status: 400 });
+
+  const sb = adminClient();
+  const { data: target } = await sb.from('profiles').select('role,is_active,email').eq('id', id).single();
+  if (!target) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  if (target.role === 'superuser') {
+    const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'superuser').eq('is_active', true).neq('id', id);
+    if (!count) return NextResponse.json({ error: 'Cannot delete the last active superuser' }, { status: 400 });
+  }
+
+  const { error: pErr } = await sb.from('profiles').delete().eq('id', id);
+  if (pErr) return NextResponse.json({ error: 'This user is referenced by other records — set them Inactive instead' }, { status: 409 });
+  const { error: aErr } = await sb.auth.admin.deleteUser(id);
+  if (aErr) return NextResponse.json({ error: 'Profile removed but the sign-in account could not be deleted: ' + aErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, email: target.email });
+}
