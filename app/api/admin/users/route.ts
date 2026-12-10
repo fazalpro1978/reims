@@ -272,7 +272,7 @@ export async function POST(req: NextRequest) {
   const sb = adminClient();
   const { data: created, error: cErr } = await sb.auth.admin.createUser({
     email,
-    password: crypto.randomUUID() + 'aA1!' + crypto.randomUUID(),
+    password: crypto.randomUUID() + 'aA1!',   // 40 chars — bcrypt rejects > 72
     email_confirm: true,
     user_metadata: { full_name: fullName, created_by_superuser: true },
   });
