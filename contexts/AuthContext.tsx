@@ -92,9 +92,17 @@ async function loadDbPermissions(): Promise<Record<string, UserRole[]> | null> {
 
     const map: Record<string, UserRole[]> = {};
     for (const row of data) {
+      if (!map[row.permission_key]) map[row.permission_key] = [];   // key is configured, even if nobody has it
       if (row.level === 'none') continue;
-      if (!map[row.permission_key]) map[row.permission_key] = [];
       map[row.permission_key].push(row.role as UserRole);
+    }
+    // The matrix has no column for broker / third_party, so keep their built-in defaults
+    // for every permission the matrix does configure.
+    for (const [key, roles] of Object.entries(PERMISSIONS)) {
+      if (!map[key]) continue;
+      for (const r of ['broker', 'third_party'] as UserRole[]) {
+        if (roles.includes(r) && !map[key].includes(r)) map[key].push(r);
+      }
     }
     return map;
   } catch { return null; }
@@ -197,8 +205,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can = useCallback((permission: string): boolean => {
     if (!user?.role) return false;
     // Prefer DB-loaded permissions; fall back to hardcoded constant
-    const source  = dynamicPerms ?? PERMISSIONS;
-    const allowed = source[permission];
+    // A permission the matrix does not configure falls back to its built-in default
+    // (otherwise it would be denied to everyone, superuser included).
+    const allowed = dynamicPerms?.[permission] ?? PERMISSIONS[permission];
     if (!allowed) return false;
     return allowed.includes(user.role);
   }, [user, dynamicPerms]);
