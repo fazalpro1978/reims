@@ -6,6 +6,7 @@ import { isInquiryParty, canReassignInquiry, REASSIGN_FIELDS } from '@/lib/inqui
 import { authorizeInquiry } from '@/lib/inquiryAccessServer';
 import fs from 'fs';
 import path from 'path';
+import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 const AGENT_BROKER_PATCHABLE = ['assigned_unit_id', 'assigned_unit_id_2', 'assigned_unit_id_3'];
 
@@ -161,7 +162,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
           : 'Not specified';
 
         const logoBuf = fs.readFileSync(path.join(process.cwd(), 'public/brand/logo-email.png'));
-        const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://reims-git-main-fazalpro-s-projects.vercel.app').replace(/\/$/, '');
+        const appUrl = getAppUrl();
         const inquiryLink = `${appUrl}/synergy?inquiry=${encodeURIComponent(String(inq.ref_no))}`;
 
         const resend = new Resend(process.env.RESEND_API_KEY);
@@ -278,7 +279,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         const rent       = Number(unit.rent ?? 0);
         const fmt        = (n: number) => n.toLocaleString('en-QA');
         const refNo      = inq.ref_no as string ?? '';
-        const appUrl     = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/$/, '');
+        const appUrl     = getAppUrl();
 
         const logoBuf = fs.readFileSync(path.join(process.cwd(), 'public/brand/logo-email.png'));
         const resend  = new Resend(process.env.RESEND_API_KEY);

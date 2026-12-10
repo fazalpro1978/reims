@@ -4,6 +4,7 @@ import { requireAuth } from '@/lib/serverAuth';
 import { authorizeInquiry } from '@/lib/inquiryAccessServer';
 import { canAccessInquiry } from '@/lib/inquiryAccess';
 import { Resend } from 'resend';
+import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ function buildMentionEmail(ctx: {
   phone: string | null;
   inquiry_id: string;
 }): string {
-  const appUrl  = process.env.NEXT_PUBLIC_APP_URL || 'https://reims.propertyscape.io';
+  const appUrl  = getAppUrl();
   const tileUrl = `${appUrl}/synergy?inquiry=${encodeURIComponent(ctx.ref_no)}`;
   // wa.me deep link: pre-filled with reference + sender context
   const waMsg   = encodeURIComponent(
@@ -252,7 +253,7 @@ export async function POST(
 
   // Dispatch email + wa.me to each @mentioned staff member
   if (mentionedProfiles.length > 0 && inq) {
-    const appUrl  = process.env.NEXT_PUBLIC_APP_URL || 'https://reims.propertyscape.io';
+    const appUrl  = getAppUrl();
     const senderName = auth.auth.fullName || auth.auth.email;
 
     await Promise.allSettled(

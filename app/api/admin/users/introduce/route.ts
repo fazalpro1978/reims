@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import fs from 'fs';
 import path from 'path';
+import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 function adminClient() {
   return createClient(
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
 
   if (error || !target) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-  const appUrl    = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://reims.propertyscape.io').replace(/\/$/, '');
+  const appUrl    = getAppUrl();
   const logoBuf   = fs.readFileSync(path.join(process.cwd(), 'public/brand/logo-email.png'));
   const psBannerBuf = fs.readFileSync(path.join(process.cwd(), 'public/brand/propertyscape_banner.jpg'));
 

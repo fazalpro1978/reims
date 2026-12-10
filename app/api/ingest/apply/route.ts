@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '../../../../lib/serverAuth';
+import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -537,7 +538,7 @@ export async function POST(req: NextRequest) {
             .eq('is_zone_level', true)
         ).then(({ data: existing }) => {
           const covered = new Set((existing ?? []).map((r: { zone_code: number }) => r.zone_code));
-          const baseUrl = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/$/, '');
+          const baseUrl = getAppUrl();
           for (const [zoneCode, zoneName] of Array.from(zoneMap.entries())) {
             if (!covered.has(zoneCode) && zoneName) {
               fetch(`${baseUrl}/api/neighbourhood-guide/generate`, {

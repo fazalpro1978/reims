@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
 import { Resend } from 'resend';
+import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -56,7 +57,7 @@ export async function PATCH(req: NextRequest) {
     void (async () => {
       if (!process.env.RESEND_API_KEY) return;
       try {
-        const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://reims.propertyscape.io').replace(/\/$/, '');
+        const appUrl = getAppUrl();
         const resend = new Resend(process.env.RESEND_API_KEY);
         await resend.emails.send({
           from:    `Vanguard REOS <${process.env.RESEND_FROM ?? 'noreply@privegroupre.com'}>`,

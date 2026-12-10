@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
+import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -64,7 +65,7 @@ function buildEmailHtml(inq: {
     ? `This inquiry has been in <strong>${inq.status}</strong> status for <strong>${Math.floor(inq.days)} day${Math.floor(inq.days) !== 1 ? 's' : ''}</strong>, exceeding the <strong>warning threshold</strong>. Immediate follow-up is recommended to keep the deal on track.`
     : `This inquiry has been in <strong>${inq.status}</strong> status for <strong>${Math.floor(inq.days)} day${Math.floor(inq.days) !== 1 ? 's' : ''}</strong>, exceeding the <strong>critical threshold</strong>. This deal is at serious risk — escalation action required now.`;
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://reims.propertyscape.io';
+  const appUrl = getAppUrl();
   const tileUrl = `${appUrl}/synergy?inquiry=${encodeURIComponent(inq.ref_no)}`;
 
   const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
