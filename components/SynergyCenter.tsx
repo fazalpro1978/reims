@@ -2495,7 +2495,9 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
   const [saving, setSaving]         = useState(false);
   const [showTransitionModal, setShowTransitionModal] = useState(false);
   const [ledgerRefreshKey,    setLedgerRefreshKey]    = useState(0);
-  const [detailSaveStatus, setDetailSaveStatus] = useState<'idle'|'saving'|'saved'>('idle');
+  const [detailSaveStatus, setDetailSaveStatus] = useState<'idle'|'saving'|'saved'|'error'>('idle');
+  const [detailError, setDetailError] = useState('');
+  const [notesState, setNotesState] = useState<'idle'|'saving'|'saved'|'error'>('idle');
   const [agentCode, setAgentCode]         = useState(inquiry.assigned_agent ?? '');
   const [staffEmail,      setStaffEmail]      = useState(inquiry.staff_email     ?? '');
   const [staffName,       setStaffName]       = useState<string | null>(inquiry.staff_name ?? null);
@@ -2520,9 +2522,20 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
   const [editMoveIn,      setEditMoveIn]      = useState((inquiry.move_in_date ?? '').slice(0,10));
   const [editNotes,       setEditNotes]       = useState(inquiry.notes               ?? '');
 
+  const notesDirty = editNotes.trim() !== (inquiry.notes ?? '').trim();
+
+  // Save the notes alone when the box loses focus, so typed notes are not lost
+  const autosaveNotes = async () => {
+    if (!notesDirty) return;
+    setNotesState('saving');
+    const data = await patch({ notes: editNotes.trim() || null });
+    setNotesState(data?.inquiry ? 'saved' : 'error');
+    if (data?.inquiry) setTimeout(() => setNotesState('idle'), 2500);
+  };
+
   const saveDetails = async () => {
-    setDetailSaveStatus('saving');
-    await patch({
+    setDetailSaveStatus('saving'); setDetailError('');
+    const data = await patch({
       client_name:        editName.trim()                                  || null,
       client_phone:       editPhone.trim()                                 || null,
       client_email:       editEmail.trim()                                 || null,
@@ -2539,20 +2552,30 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
       move_in_date:       editMoveIn                                       || null,
       notes:              editNotes.trim()                                 || null,
     });
+    if (!data?.inquiry) {
+      setDetailSaveStatus('error');
+      setDetailError(data?.error ?? 'Could not save — please try again');
+      return;
+    }
     setDetailSaveStatus('saved');
     setMatchingStale(true);
     setTimeout(() => setDetailSaveStatus('idle'), 2500);
   };
 
   const patch = async (fields: Record<string, unknown>) => {
-    const res  = await authedFetch(`/api/inquiries/${inquiry.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fields),
-    });
-    const data = await res.json();
-    if (data.inquiry) onUpdate(data.inquiry);
-    return data;
+    try {
+      const res  = await authedFetch(`/api/inquiries/${inquiry.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: data?.error ?? `Save failed (${res.status})` };
+      if (data.inquiry) onUpdate(data.inquiry);
+      return data;
+    } catch {
+      return { error: 'Network error — nothing was saved' };
+    }
   };
 
   const commitStatus = async () => {
@@ -2879,8 +2902,11 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
 
                   {/* Notes */}
                   <p className="text-[10px] text-[#555] uppercase tracking-wider font-semibold pt-2">Notes</p>
-                  <textarea value={editNotes} onChange={e => setEditNotes(e.target.value)} rows={3} placeholder="Internal notes…"
+                  <textarea value={editNotes} onChange={e => setEditNotes(e.target.value)} onBlur={autosaveNotes} rows={3} placeholder="Internal notes…"
                     className="w-full bg-[#111] border border-[#2a2a2a] text-[#e0e0e0] text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#f43f5e66] placeholder-[#444] resize-none" />
+                  <p className="text-[10px] h-3" style={{ color: notesState === 'error' ? '#f87171' : notesDirty ? '#f59e0b' : '#4ade80' }}>
+                    {notesState === 'saving' ? 'Saving notes…' : notesState === 'error' ? 'Notes not saved — try Save Changes' : notesDirty ? 'Unsaved notes' : notesState === 'saved' ? '✓ Notes saved' : ''}
+                  </p>
 
                   {/* Attachments */}
                   <Attachments inquiryId={inquiry.id} isSuperuser={role === 'superuser'} uploaderUid={user?.id ?? ''} />
@@ -2912,6 +2938,7 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
                   >
                     {detailSaveStatus === 'saving' ? 'Saving…' : detailSaveStatus === 'saved' ? '✓ Saved' : 'Save Changes'}
                   </button>
+                  {detailSaveStatus === 'error' && <p className="text-xs text-red-400 mt-1">{detailError}</p>}
                 </div>
               ) : (
                 /* ── Non-superuser: read-only display ── */
