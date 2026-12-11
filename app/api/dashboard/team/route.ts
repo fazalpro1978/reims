@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await sb
     .from('profiles')
     .select('id, email, full_name, role, is_active, updated_at')
+    .eq('is_active', true)   // inactive users are never listed
     .order('is_active', { ascending: false })
     .order('role');
 

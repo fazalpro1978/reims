@@ -105,6 +105,16 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       if (key in body) allowed[key] = body[key] ?? null;
     }
 
+    // Inactive users cannot be assigned as handler or consultant
+    if (typeof allowed.staff_email === 'string' && allowed.staff_email) {
+      const { data: hp } = await admin.from('profiles').select('is_active').eq('email', allowed.staff_email).maybeSingle();
+      if (hp && !hp.is_active) return NextResponse.json({ error: 'That user is inactive and cannot be assigned' }, { status: 400 });
+    }
+    if (typeof allowed.assigned_agent === 'string' && allowed.assigned_agent) {
+      const { data: ap } = await admin.from('profiles').select('is_active').eq('agent_code', allowed.assigned_agent).maybeSingle();
+      if (ap && !ap.is_active) return NextResponse.json({ error: 'That consultant is inactive and cannot be assigned' }, { status: 400 });
+    }
+
     // Capture existing assignment values before update to detect changes
     let prevStaffEmail: string | null = null;
     let prevAgentCode: string | null = null;
