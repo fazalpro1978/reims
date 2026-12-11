@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
+import { requirePermission } from '@/lib/permissionsServer';
 import fs from 'fs';
 import path from 'path';
 
@@ -257,8 +258,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // a random one is set server-side and the user sets their own via "Forgot Password").
 // Body: { email, full_name, role, platforms?: string[] }
 export async function POST(req: NextRequest) {
-  const caller = await assertAdmin(req);
-  if (!caller || caller.role !== 'superuser') return NextResponse.json({ error: 'Only a superuser can add users' }, { status: 403 });
+  const gate = await requirePermission(req, 'admin.users.add');
+  if (!gate.ok) return gate.response;
+  const caller = { uid: gate.auth.uid, role: gate.auth.role as string };
 
   const body = await req.json().catch(() => ({})) as { email?: string; full_name?: string; role?: string; platforms?: string[] };
   const email = (body.email ?? '').trim().toLowerCase();
@@ -267,6 +269,7 @@ export async function POST(req: NextRequest) {
   if (!EMAIL_RE.test(email)) return NextResponse.json({ error: 'A valid email is required' }, { status: 400 });
   if (!fullName) return NextResponse.json({ error: 'Full name is required' }, { status: 400 });
   if (!CREATABLE_ROLES.includes(role)) return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+  if (role === 'superuser' && caller.role !== 'superuser') return NextResponse.json({ error: 'Only a superuser can create a superuser' }, { status: 403 });
   const platforms = (Array.isArray(body.platforms) ? body.platforms : ['reims']).filter(p => ['reims', 'dinges'].includes(p));
 
   const sb = adminClient();
@@ -296,8 +299,9 @@ export async function POST(req: NextRequest) {
 
 // DELETE /api/admin/users — permanently delete a user (superuser only). Body: { id }
 export async function DELETE(req: NextRequest) {
-  const caller = await assertAdmin(req);
-  if (!caller || caller.role !== 'superuser') return NextResponse.json({ error: 'Only a superuser can delete users' }, { status: 403 });
+  const gate = await requirePermission(req, 'admin.users.delete');
+  if (!gate.ok) return gate.response;
+  const caller = { uid: gate.auth.uid, role: gate.auth.role as string };
 
   const { id } = await req.json().catch(() => ({})) as { id?: string };
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
@@ -306,6 +310,7 @@ export async function DELETE(req: NextRequest) {
   const sb = adminClient();
   const { data: target } = await sb.from('profiles').select('role,is_active,email').eq('id', id).single();
   if (!target) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  if (target.role === 'superuser' && caller.role !== 'superuser') return NextResponse.json({ error: 'Only a superuser can delete a superuser' }, { status: 403 });
   if (target.role === 'superuser') {
     const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'superuser').eq('is_active', true).neq('id', id);
     if (!count) return NextResponse.json({ error: 'Cannot delete the last active superuser' }, { status: 400 });

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { authedFetch } from '../lib/authedFetch';
 import TopBar from './TopBar';
 import DemandReadiness from './DemandReadiness';
+import { useAuth } from '../contexts/AuthContext';
 import { CHANNELS, validatePublicationUrl, hasValidPublication, publishedChannels } from '../lib/publication';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -552,7 +553,8 @@ function PropertyCard({ p, onClick }: { p: Property; onClick: () => void }) {
 
 // ── Property Drawer ──────────────────────────────────────────────────────────
 
-function PropertyDrawer({ p, onClose, onEdit, onDelete }: {
+function PropertyDrawer({ p, onClose, onEdit, onDelete, canManage }: {
+  canManage: boolean;
   p: Property;
   onClose: () => void;
   onEdit: () => void;
@@ -664,7 +666,7 @@ function PropertyDrawer({ p, onClose, onEdit, onDelete }: {
         </div>
 
         {/* Footer actions */}
-        <div style={{ padding: '12px 16px', borderTop: '1px solid #1e1e1e', display: 'flex', gap: 8, flexShrink: 0 }}>
+        {canManage && <div style={{ padding: '12px 16px', borderTop: '1px solid #1e1e1e', display: 'flex', gap: 8, flexShrink: 0 }}>
           <button onClick={onDelete}
             style={{ padding: '8px 14px', background: '#1a0a0a', border: '1px solid #3f1919',
               borderRadius: 8, color: '#f87171', fontSize: 12, cursor: 'pointer' }}>
@@ -675,7 +677,7 @@ function PropertyDrawer({ p, onClose, onEdit, onDelete }: {
               borderRadius: 8, color: '#111', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
             Edit Listing
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -696,6 +698,7 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
   const [editing, setEditing]       = useState<Property | null>(null);
   const [drawer, setDrawer]         = useState<Property | null>(null);
   const [lastSync, setLastSync]     = useState<string | null>(null);
+  const { can } = useAuth();
   const [view, setView]             = useState<'listings' | 'demand'>('listings');
 
   const load = useCallback(async () => {
@@ -839,16 +842,16 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {syncMsg && <span className="text-xs text-[#4ade80]">{syncMsg}</span>}
-            <a href="https://axiom.propertyscape.io/login" target="_blank" rel="noopener noreferrer"
+            {can('properties.manage') && <a href="https://axiom.propertyscape.io/login" target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] transition-colors">
               <IcPlus /> Add Listing
-            </a>
+            </a>}
           </div>
         </div>
 
         {/* View tabs */}
         <div className="flex gap-1 border-b border-[#1a1a1a]">
-          {([['listings', 'Listings'], ['demand', 'Demand & Readiness']] as const).map(([id, label]) => (
+          {([['listings', 'Listings'], ['demand', 'Demand & Readiness']] as const).filter(([id]) => id === 'listings' || can('properties.demand')).map(([id, label]) => (
             <button key={id} onClick={() => setView(id)}
               className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors ${view === id ? 'border-[#c9a84c] text-[#c9a84c]' : 'border-transparent text-[#666] hover:text-[#aaa]'}`}>
               {label}
@@ -921,6 +924,7 @@ export default function Properties({ onMenuClick }: { onMenuClick?: () => void }
           onClose={() => setDrawer(null)}
           onEdit={() => { setEditing(drawer); }}
           onDelete={() => deleteProperty(drawer.id)}
+          canManage={can('properties.manage')}
         />
       )}
     </>

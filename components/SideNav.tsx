@@ -220,7 +220,7 @@ const NAV_SECTIONS = [
     items: [
       { id: 'dashboard',     label: 'Dashboard',           href: '/',              icon: 'chart',     soon: false },
       { id: 'inventory',     label: 'Units Inventory',     href: '/inventory',     icon: 'grid',      soon: false },
-      { id: 'properties',    label: 'Properties',          href: '/properties',    icon: 'building',  soon: false, roles: ['superuser','administrator','staff'] },
+      { id: 'properties',    label: 'Properties',          href: '/properties',    icon: 'building',  soon: false, perm: 'properties.view' },
       { id: 'tenants',       label: 'Tenants',             href: '/tenants',       icon: 'users',     soon: true,  roles: ['superuser','administrator','staff'] },
       { id: 'code-registry', label: 'Code Registry',       href: '/code-registry', icon: 'hash',      soon: false, roles: ['superuser','administrator','staff'] },
       { id: 'realtors',      label: 'Realtor Information', href: '/realtors', icon: 'briefcase', soon: false, roles: ['superuser','administrator','staff'] },
@@ -519,7 +519,7 @@ function SuccessBanner({ label }: { label: string }) {
 
 export default function SideNav({ open, onClose }: SideNavProps) {
   const pathname = usePathname();
-  const { user, signOut } = useAuth();
+  const { user, signOut, can } = useAuth();
 
   const [addRealtorOpen, setAddRealtorOpen] = useState(false);
   const [addZoneOpen,    setAddZoneOpen]    = useState(false);
@@ -555,11 +555,12 @@ export default function SideNav({ open, onClose }: SideNavProps) {
     return () => { document.body.style.overflow = ''; };
   }, [open]);
 
-  type NavItemData = { id: string; label: string; href: string; icon: string; soon: boolean; roles?: string[] };
+  type NavItemData = { id: string; label: string; href: string; icon: string; soon: boolean; roles?: string[]; perm?: string };
 
   function NavItem({ item }: { item: NavItemData }) {
     // Role gate — if item has roles list, only show to those roles
     if (item.roles && !item.roles.includes(userRole)) return null;
+    if (item.perm && !can(item.perm)) return null;
 
     const active     = isActive(item.href);
     const isRealtor  = item.id === 'realtors';

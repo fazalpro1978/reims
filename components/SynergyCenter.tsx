@@ -2486,7 +2486,7 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
   // The owner (creator), the assigned handler and the assigned consultant may reassign the handler and the consultant
   const myAgentCode = agents.find(a => (a.email ?? '').toLowerCase() === (user?.email ?? '').toLowerCase())?.agent_code ?? null;
   // Only admin/superuser, the handler or the owner may reassign; the assigned consultant (staff) may not.
-  const canReassign = canReassignInquiry(role ?? '', inquiry, user?.email, myAgentCode);
+  const canReassign = canReassignInquiry(role ?? '', inquiry, user?.email, myAgentCode) && can('synergy.reassign');
 
   const [tab, setTab]               = useState<'matches' | 'details'>('matches');
   const [matchingStale, setMatchingStale] = useState(false);

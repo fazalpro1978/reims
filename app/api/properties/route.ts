@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requirePermission } from '@/lib/permissionsServer';
 import { requireAuth } from '@/lib/serverAuth';
 import { applyPublicationGate } from '@/lib/publicationGate';
 
@@ -9,7 +10,7 @@ const admin = createClient(
 );
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ['superuser', 'administrator', 'staff', 'agent', 'broker']);
+  const auth = await requirePermission(req, 'properties.view', ['agent', 'broker']);
   if (!auth.ok) return auth.response;
   const { searchParams } = req.nextUrl;
   const source      = searchParams.get('source');
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['superuser', 'administrator', 'staff']);
+  const auth = await requirePermission(req, 'properties.manage');
   if (!auth.ok) return auth.response;
   try {
     const body = await req.json();

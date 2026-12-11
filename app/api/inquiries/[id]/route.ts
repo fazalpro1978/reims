@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
+import { roleHasPermission } from '@/lib/permissionsServer';
 import { Resend } from 'resend';
 import { isInquiryParty, canReassignInquiry, REASSIGN_FIELDS } from '@/lib/inquiryAccess';
 import { authorizeInquiry } from '@/lib/inquiryAccessServer';
@@ -40,6 +41,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   try {
     const body = await req.json();
 
+    // Administrator reassignment can be switched off in the role matrix (staff is checked below)
+    if (auth.auth.role === 'administrator' && REASSIGN_FIELDS.some(f => f in body) && !(await roleHasPermission('administrator', 'synergy.reassign'))) {
+      return NextResponse.json({ error: 'Reassignment is not enabled for your role' }, { status: 403 });
+    }
+
     // Agents/brokers: own inquiries only, unit assignment fields only
     if (auth.auth.role === 'agent' || auth.auth.role === 'broker') {
       const { data: existing } = await admin
@@ -71,7 +77,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         return NextResponse.json({ error: 'Forbidden — contact an Administrator to reassign this inquiry' }, { status: 403 });
       }
       // The assigned consultant may view/update the inquiry but not reassign it.
-      if (REASSIGN_FIELDS.some(f => f in body) && !canReassignInquiry('staff', existing, auth.auth.email, staffCode)) {
+      if (REASSIGN_FIELDS.some(f => f in body) && (!canReassignInquiry('staff', existing, auth.auth.email, staffCode) || !(await roleHasPermission(auth.auth.role, 'synergy.reassign')))) {
         return NextResponse.json({ error: 'Only the inquiry owner, its handler, an Administrator or a Superuser can reassign this inquiry' }, { status: 403 });
       }
     }

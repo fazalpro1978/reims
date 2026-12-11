@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '../../../../lib/serverAuth';
+import { requirePermission } from '../../../../lib/permissionsServer';
 
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
@@ -26,7 +26,7 @@ function getMeta(html: string, prop: string): string | null {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['superuser', 'administrator', 'staff']);
+  const auth = await requirePermission(req, 'properties.manage');
   if (!auth.ok) return auth.response;
 
   const { url } = await req.json();

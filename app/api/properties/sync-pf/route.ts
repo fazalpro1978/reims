@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requirePermission } from '@/lib/permissionsServer';
 import { requireAuth } from '@/lib/serverAuth';
 import { validatePublicationUrl } from '@/lib/publication';
 import { createClient } from '@supabase/supabase-js';
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
   // Deactivated: PropertyFinder auto-sync is switched off. Set PF_SYNC_ENABLED=true to re-enable.
   if (!SYNC_ENABLED) return NextResponse.json({ error: 'PropertyFinder sync is deactivated' }, { status: 410 });
   // Triggers an outbound fetch + bulk writes — Administrator / Superuser only
-  const auth = await requireAuth(req, ['superuser', 'administrator']);
+  const auth = await requirePermission(req, 'properties.manage');
   if (!auth.ok) return auth.response;
   try {
     // Step 1: Fetch broker page

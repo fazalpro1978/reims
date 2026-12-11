@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requirePermission } from '@/lib/permissionsServer';
 import { requireAuth } from '@/lib/serverAuth';
 import { buildExecutiveWorkbook, PRESETS, PresetId, Period } from '@/lib/executiveReport';
 
@@ -10,7 +11,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SU
 
 // POST /api/reports/executive — multi-sheet executive XLSX (administrator / superuser only)
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['superuser', 'administrator']);
+  const auth = await requirePermission(req, 'reports.executive');
   if (!auth.ok) return auth.response;
 
   const body = await req.json().catch(() => ({})) as { preset?: string; period?: string; vacantOnly?: boolean; activePipelineOnly?: boolean };

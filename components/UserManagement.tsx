@@ -35,7 +35,9 @@ interface UserRow {
 }
 
 export default function UserManagement() {
-  const { user: me } = useAuth();
+  const { user: me, can } = useAuth();
+  const canAdd = can('admin.users.add');
+  const canDelete = can('admin.users.delete');
   const [users,   setUsers  ] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving,     setSaving    ] = useState<string | null>(null);
@@ -166,7 +168,7 @@ export default function UserManagement() {
         </div>
       )}
 
-      {isSuperuser && (
+      {canAdd && (
         <div className="flex justify-end mb-3">
           <button onClick={() => { setShowAdd(true); setAddErr(''); }}
             className="px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] transition-colors">+ Add User</button>
@@ -182,7 +184,7 @@ export default function UserManagement() {
               <th className="text-left px-4 py-3 w-[160px]">Role</th>
               <th className="text-left px-4 py-3">Platforms</th>
               <th className="text-center px-4 py-3 w-[90px]">Status</th>
-              {isSuperuser && <th className="text-center px-4 py-3 w-[90px]"></th>}
+              {(isSuperuser || canDelete) && <th className="text-center px-4 py-3 w-[90px]"></th>}
             </tr>
           </thead>
           <tbody>
@@ -269,9 +271,9 @@ export default function UserManagement() {
                     </button>
                   </td>
 
-                  {isSuperuser && (
+                  {(isSuperuser || canDelete) && (
                     <td className="px-4 py-3 text-center whitespace-nowrap">
-                      <button
+                      {isSuperuser && <button
                         disabled={isSelf || introducing === u.id}
                         onClick={() => sendIntro(u.id)}
                         title="Send introduction email"
@@ -289,15 +291,15 @@ export default function UserManagement() {
                         ) : (
                           <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><rect x="2" y="4" width="16" height="13" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M2 7l8 5 8-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
                         )}
-                      </button>
-                      <button
+                      </button>}
+                      {canDelete && <button
                         disabled={isSelf}
                         onClick={() => { setDelTarget(u); setDelConfirm(''); setDelErr(''); }}
                         title={isSelf ? 'You cannot delete yourself' : 'Delete user'}
                         className="w-7 h-7 rounded-lg inline-flex items-center justify-center ml-1 transition-all disabled:opacity-30 disabled:cursor-not-allowed text-[#555] hover:text-[#ef4444] hover:bg-[#ef444418]"
                       >
                         <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                      </button>
+                      </button>}
                     </td>
                   )}
                 </tr>

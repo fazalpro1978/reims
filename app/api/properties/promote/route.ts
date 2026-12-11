@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requirePermission } from '@/lib/permissionsServer';
 import { requireAuth } from '@/lib/serverAuth';
 import { UNIT_COLS, contactsFor, zoneNames } from '@/lib/propertyDemand';
 import { buildDraft, canDraft } from '@/lib/listingDraft';
@@ -18,7 +19,7 @@ const furnMap = (f?: string | null) => {
 // POST /api/properties/promote  { unit_id }
 // Creates a draft (status 'inactive') listing from an inventory unit, with an EN + AR title/description for review.
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req, ['superuser', 'administrator', 'staff']);
+  const auth = await requirePermission(req, 'properties.demand');
   if (!auth.ok) return auth.response;
 
   const { unit_id } = await req.json().catch(() => ({})) as { unit_id?: string };

@@ -32,8 +32,8 @@ export default function ReportExportModal({ onClose }: Props) {
   const [unitCount,    setUnitCount]    = useState<number | null>(null);
   const [downloading,  setDownloading]  = useState(false);
   const [error,        setError]        = useState<string | null>(null);
-  const { role } = useAuth();
-  const isExec = role === 'administrator' || role === 'superuser';
+  const { can } = useAuth();
+  const isExec = can('reports.executive');
   const [preset,       setPreset]       = useState<PresetId | null>(null);
   const [period,       setPeriod]       = useState<Period>('all');
   const [vacantOnly,   setVacantOnly]   = useState(false);

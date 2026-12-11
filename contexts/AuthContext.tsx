@@ -6,6 +6,8 @@ import {
 import type { User } from '@supabase/supabase-js';
 import { useRouter, usePathname } from 'next/navigation';
 import { supabase } from '../lib/supabase/client';
+import { PERMISSIONS as DEFAULT_PERMISSIONS } from '../lib/permissionDefaults';
+const PERMISSIONS = DEFAULT_PERMISSIONS as Record<string, UserRole[]>;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export type UserRole = 'superuser' | 'administrator' | 'staff' | 'agent' | 'broker' | 'third_party' | 'public';
@@ -20,47 +22,7 @@ export interface AuthProfile {
   isActive:   boolean;
 }
 
-// ── Permission map ────────────────────────────────────────────────────────────
-const PERMISSIONS: Record<string, UserRole[]> = {
-  // Units Inventory
-  'units.view':              ['superuser','administrator','staff','agent','broker','third_party'],
-  'units.view_all':          ['superuser','administrator','staff'],
-  'units.view_financials':   ['superuser','administrator','staff'],
-  'units.view_remarks':      ['superuser','administrator','staff'],
-  'units.add':               ['superuser','administrator'],
-  'units.edit':              ['superuser','administrator','staff'],
-  'units.delete':            ['superuser','administrator'],
-  'units.bulk_edit':         ['superuser','administrator','staff'],
-  // PDF Reports
-  'report.generate':         ['superuser','administrator','staff','agent','broker'],
-  'report.download':         ['superuser','administrator','staff','agent','broker'],
-  'report.share_internal':   ['superuser','administrator','staff'],
-  'report.share_public':     ['superuser','administrator','staff','agent','broker'],
-  // Synergy Center
-  'synergy.view':            ['superuser','administrator','staff','agent','broker','third_party'],
-  'synergy.rerun':           ['superuser','administrator','staff','agent','broker'],
-  'synergy.reasons':         ['superuser','administrator','staff','agent','broker'],
-  'synergy.unit_code':       ['superuser','administrator','staff'],
-  // Code Registry
-  'registry.view':           ['superuser','administrator','staff'],
-  'registry.smart_codes':    ['superuser','administrator','staff'],
-  'registry.realtors.view':  ['superuser','administrator','staff'],
-  'registry.realtors.write': ['superuser','administrator'],
-  'registry.realtors.delete':['superuser','administrator'],
-  'registry.zones.view':     ['superuser','administrator','staff'],
-  'registry.zones.write':    ['superuser','administrator'],
-  'registry.zones.delete':   ['superuser'],
-  // Neighborhood Guide
-  'neighborhood.view':       ['superuser','administrator','staff','agent','broker'],
-  'neighborhood.edit':       ['superuser','administrator','staff'],
-  // Admin
-  'admin.access':            ['superuser','administrator'],
-  'admin.users':             ['superuser','administrator'],
-  'admin.aliases':           ['superuser','administrator','staff'],
-  'admin.settings':          ['superuser'],
-  // dInges (server-side gate — these are checked in dInges middleware too)
-  'dinges.access':           ['superuser','administrator'],
-};
+// ── Permission map: see lib/permissionDefaults.ts ────────────────────────────
 
 // ── Context shape ─────────────────────────────────────────────────────────────
 interface AuthCtx {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requirePermission } from '@/lib/permissionsServer';
 import { requireAuth } from '@/lib/serverAuth';
 import { applyPublicationGate } from '@/lib/publicationGate';
 
@@ -9,7 +10,7 @@ const admin = createClient(
 );
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireAuth(req, ['superuser', 'administrator', 'staff', 'agent', 'broker']);
+  const auth = await requirePermission(req, 'properties.view', ['agent', 'broker']);
   if (!auth.ok) return auth.response;
   const { data, error } = await admin.from('properties').select('*').eq('id', params.id).single();
   if (error) return NextResponse.json({ error: 'Database error' }, { status: 404 });
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const auth = await requireAuth(req, ['superuser', 'administrator', 'staff']);
+  const auth = await requirePermission(req, 'properties.manage');
   if (!auth.ok) return auth.response;
   try {
     const body = await req.json();
@@ -61,7 +62,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   // Deleting a listing is limited to Administrator / Superuser
-  const auth = await requireAuth(req, ['superuser', 'administrator']);
+  const auth = await requirePermission(req, 'properties.manage');
   if (!auth.ok) return auth.response;
   const { error } = await admin.from('properties').delete().eq('id', params.id);
   if (error) return NextResponse.json({ error: 'Database error' }, { status: 500 });
