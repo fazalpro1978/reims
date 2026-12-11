@@ -4,10 +4,15 @@ import { Resend } from 'resend';
 /** In-app (bell) notification. Returns false instead of throwing so callers can report it. */
 export async function bellNotify(
   admin: SupabaseClient,
-  n: { email: string; type: 'card_assigned' | 'mention'; title: string; body: string; inquiry_id: string },
+  n: { email: string; type: 'card_assigned' | 'mention'; title: string; body: string; inquiry_id: string; comment_id?: string | null },
 ): Promise<boolean> {
   try {
     const row = { type: n.type, title: n.title, body: n.body, inquiry_id: n.inquiry_id, target_user_email: n.email };
+    // comment_id needs its migration; until it is run, fall back to a notification without the exact-comment link.
+    if (n.comment_id) {
+      const withComment = await admin.from('notifications').insert({ ...row, comment_id: n.comment_id });
+      if (!withComment.error) return true;
+    }
     const { error } = await admin.from('notifications').insert(row);
     if (!error) return true;
     // 'mention' needs its migration; until it is run, deliver as a regular assignment-style bell item.

@@ -7,6 +7,7 @@ import { loadActiveProfiles, resolveMentions } from '@/lib/mentions';
 import { bellNotify, sendMail } from '@/lib/inquiryNotify';
 import { logInquiryEvent } from '@/lib/inquiryEvents';
 import { appUrl as getAppUrl } from '@/lib/appUrl';
+import { notificationPath } from '@/lib/notificationLink';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,9 +26,10 @@ function buildMentionEmail(ctx: {
   status: string;
   phone: string | null;
   inquiry_id: string;
+  comment_id?: string;
 }): string {
   const appUrl  = getAppUrl();
-  const tileUrl = `${appUrl}/synergy?inquiry=${encodeURIComponent(ctx.ref_no)}`;
+  const tileUrl = `${appUrl}${notificationPath(ctx.ref_no, ctx.comment_id)}`;
   // wa.me deep link: pre-filled with reference + sender context
   const waMsg   = encodeURIComponent(
     `Hi, I was mentioned on REIMS inquiry ${ctx.ref_no} (${ctx.client_name ?? 'Client'}). Checking in on this.`,
@@ -243,11 +245,11 @@ export async function POST(
       const name = profile.full_name ?? profile.email;
       const bell = await bellNotify(admin, {
         email: profile.email, type: 'mention', title: `${senderName} mentioned you`,
-        body: `${inq.ref_no} — ${body.body.trim().slice(0, 120)}`, inquiry_id: params.id,
+        body: `${inq.ref_no} — ${body.body.trim().slice(0, 120)}`, inquiry_id: params.id, comment_id: comment?.id,
       });
       const mail = await sendMail(profile.email, `[REIMS] ${senderName} mentioned you on ${inq.ref_no}`, buildMentionEmail({
         recipient_name: name, sender_name: senderName, body: body.body.trim(), ref_no: inq.ref_no,
-        client_name: inq.client_name, status: inq.status, phone: null, inquiry_id: params.id,
+        client_name: inq.client_name, status: inq.status, phone: null, inquiry_id: params.id, comment_id: comment?.id,
       }));
       if (bell || mail.ok) notified.push(name);
       if (!mail.ok) emailFailed.push(name);

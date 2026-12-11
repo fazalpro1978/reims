@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase/client';
 import { authedFetch } from '../lib/authedFetch';
 import { isInquiryParty, canReassignInquiry } from '../lib/inquiryAccess';
 import { useAuth } from '../contexts/AuthContext';
+import { useRouter } from 'next/navigation';
 import { generatePublicShareText } from '../lib/shareUtils';
 import {
   UnitListing, UnitType, Furnishing, Status,
@@ -98,6 +99,8 @@ interface Notification {
   title: string;
   body?: string;
   inquiry_id?: string;
+  ref_no?: string | null;
+  comment_id?: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -2168,8 +2171,9 @@ function renderCommentBody(body: string): React.ReactNode {
   );
 }
 
-function CommentThread({ inquiryId, currentUserId, isSuperuser }: {
+function CommentThread({ inquiryId, currentUserId, isSuperuser, deepLink }: {
   inquiryId: string;
+  deepLink?: { key: number; commentId: string | null } | null;
   currentUserId: string;
   isSuperuser: boolean;
 }) {
@@ -2182,7 +2186,20 @@ function CommentThread({ inquiryId, currentUserId, isSuperuser }: {
   const [mentionUsers, setMentionUsers] = useState<MentionUser[]>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const threadRef   = useRef<HTMLDivElement>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const isAdmin = isSuperuser;
+
+  // Opened from a notification: scroll to the mentioned comment (or the thread) and flash it briefly
+  useEffect(() => {
+    if (!deepLink || loading) return;
+    const t = setTimeout(() => {
+      const el = deepLink.commentId ? document.getElementById(`comment-${deepLink.commentId}`) : null;
+      (el ?? threadRef.current)?.scrollIntoView({ behavior: 'smooth', block: el ? 'center' : 'start' });
+      if (el) { setHighlightId(deepLink.commentId); setTimeout(() => setHighlightId(null), 3500); }
+    }, 150);
+    return () => clearTimeout(t);
+  }, [deepLink?.key, loading]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load comments
   useEffect(() => {
@@ -2268,7 +2285,7 @@ function CommentThread({ inquiryId, currentUserId, isSuperuser }: {
   };
 
   return (
-    <div className="mt-4 pt-4 border-t border-[#1a1a1a]">
+    <div ref={threadRef} className="mt-4 pt-4 border-t border-[#1a1a1a]">
       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#555] mb-3">Thread</p>
 
       {/* Comment list */}
@@ -2283,7 +2300,7 @@ function CommentThread({ inquiryId, currentUserId, isSuperuser }: {
             const ts  = `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
             const canDel = isAdmin || c.author_id === currentUserId;
             return (
-              <div key={c.id} className="flex gap-2 group">
+              <div key={c.id} id={`comment-${c.id}`} className={`flex gap-2 group rounded-lg transition-colors duration-700 ${highlightId === c.id ? 'bg-[#c9a84c22] ring-1 ring-[#c9a84c66] p-1.5 -m-1.5' : ''}`}>
                 <div className="w-6 h-6 rounded-full bg-[#1e1e1e] border border-[#2a2a2a] flex items-center justify-center shrink-0 mt-0.5">
                   <span className="text-[9px] font-bold text-[#c9a84c]">{commentInitials(c.author_name)}</span>
                 </div>
@@ -2480,8 +2497,9 @@ function Ledger({ inquiryId, status, isSuperuser, refreshKey }: {
 
 // ─── Inquiry Detail Drawer ────────────────────────────────────────────────────
 
-function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
+function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded, deepLink }: {
   inquiry: Inquiry;
+  deepLink?: { key: number; commentId: string | null } | null;
   onClose: () => void;
   onUpdate: (updated: Inquiry) => void;
   agents: AgentProfile[];
@@ -2495,7 +2513,8 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
   // Only admin/superuser, the handler or the owner may reassign; the assigned consultant (staff) may not.
   const canReassign = canReassignInquiry(role ?? '', inquiry, user?.email, myAgentCode) && can('synergy.reassign');
 
-  const [tab, setTab]               = useState<'matches' | 'details'>('matches');
+  const [tab, setTab]               = useState<'matches' | 'details'>(deepLink ? 'details' : 'matches');
+  useEffect(() => { if (deepLink) setTab('details'); }, [deepLink?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [matchingStale, setMatchingStale] = useState(false);
   const [status,        setStatus]  = useState(inquiry.status);
   const [pendingStatus, setPending] = useState(inquiry.status);
@@ -2923,7 +2942,7 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
                   <Attachments inquiryId={inquiry.id} isSuperuser={role === 'superuser'} uploaderUid={user?.id ?? ''} />
 
                   {/* Thread */}
-                  <CommentThread inquiryId={inquiry.id} currentUserId={user?.id ?? ''} isSuperuser={role === 'superuser'} />
+                  <CommentThread inquiryId={inquiry.id} currentUserId={user?.id ?? ''} isSuperuser={role === 'superuser'} deepLink={deepLink} />
 
                   {/* Ledger */}
                   <Ledger inquiryId={inquiry.id} status={status} isSuperuser={role === 'superuser'} refreshKey={ledgerRefreshKey} />
@@ -2981,7 +3000,7 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
                   <Attachments inquiryId={inquiry.id} isSuperuser={false} uploaderUid={user?.id ?? ''} />
 
                   {/* Thread */}
-                  <CommentThread inquiryId={inquiry.id} currentUserId={user?.id ?? ''} isSuperuser={false} />
+                  <CommentThread inquiryId={inquiry.id} currentUserId={user?.id ?? ''} isSuperuser={false} deepLink={deepLink} />
 
                   {/* Ledger */}
                   <Ledger inquiryId={inquiry.id} status={status} isSuperuser={false} refreshKey={ledgerRefreshKey} />
@@ -3021,10 +3040,13 @@ const NOTIF_ICONS: Record<string, string> = {
   new_inquiry: '📥',
   daily_digest:'📊',
   follow_up:   '⏰',
+  mention:       '@',
+  card_assigned: '📌',
 };
 
-function NotificationsPanel() {
+function NotificationsPanel({ onOpen }: { onOpen: (n: Notification) => Promise<boolean> }) {
   const [notifs, setNotifs]   = useState<Notification[]>([]);
+  const [openError, setOpenError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
@@ -3048,6 +3070,16 @@ function NotificationsPanel() {
 
   const unread = notifs.filter(n => !n.is_read).length;
 
+  // Click = mark read + open the inquiry (thread, and the exact comment for mentions). Items without an inquiry only mark read.
+  const handleClick = async (n: Notification) => {
+    setOpenError(null);
+    if (!n.is_read) markRead([n.id]);
+    if (n.inquiry_id || n.ref_no) {
+      const ok = await onOpen(n);
+      if (!ok) setOpenError('That inquiry is no longer available to you.');
+    }
+  };
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between mb-4">
@@ -3059,6 +3091,7 @@ function NotificationsPanel() {
           <button onClick={() => markRead()} className="text-xs text-[#f43f5e] hover:underline">Mark all read</button>
         )}
       </div>
+      {openError && <p className="text-xs text-[#f59e0b] mb-3">{openError}</p>}
 
       {loading ? (
         <div className="flex-1 flex items-center justify-center">
@@ -3072,17 +3105,25 @@ function NotificationsPanel() {
       ) : (
         <div className="flex-1 overflow-y-auto space-y-2">
           {notifs.map(n => (
-            <div key={n.id} onClick={() => !n.is_read && markRead([n.id])}
-              className={`p-3 rounded-xl border transition-colors cursor-pointer ${n.is_read ? 'border-[#1a1a1a] bg-[#0d0d0d] opacity-60' : 'border-[#2a1a1f] bg-[#140810] hover:border-[#f43f5e33]'}`}>
+            <div key={n.id} onClick={() => handleClick(n)}
+              className={`p-3 rounded-xl border transition-colors cursor-pointer ${n.is_read ? 'border-[#1a1a1a] bg-[#0d0d0d] opacity-60 hover:opacity-100' : 'border-[#2a1a1f] bg-[#140810] hover:border-[#f43f5e33]'}`}>
               <div className="flex items-start gap-3">
                 <span className="text-lg shrink-0">{NOTIF_ICONS[n.type] ?? '🔔'}</span>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <p className={`text-xs font-semibold ${n.is_read ? 'text-[#666]' : 'text-[#e0e0e0]'}`}>{n.title}</p>
-                    {!n.is_read && <div className="w-2 h-2 rounded-full bg-[#f43f5e] shrink-0 mt-0.5" />}
+                    {!n.is_read && (
+                      <button type="button" title="Mark as read" onClick={e => { e.stopPropagation(); markRead([n.id]); }}
+                        className="shrink-0 text-[10px] text-[#f43f5e] hover:underline flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-[#f43f5e]" />Mark read
+                      </button>
+                    )}
                   </div>
                   {n.body && <p className="text-xs text-[#555] mt-0.5 line-clamp-2">{n.body}</p>}
-                  <p className="text-[10px] text-[#444] mt-1">{new Date(n.created_at).toLocaleString()}</p>
+                  <p className="text-[10px] text-[#444] mt-1">
+                    {new Date(n.created_at).toLocaleString()}
+                    {n.ref_no && <span className="ml-2 text-[#f43f5e]">Open {n.ref_no} →</span>}
+                  </p>
                 </div>
               </div>
             </div>
@@ -3097,8 +3138,9 @@ function NotificationsPanel() {
 
 const PIPELINE_STATUSES = ['all', ...STATUSES] as const;
 
-export default function SynergyCenter({ onMenuClick, initialRef }: { onMenuClick?: () => void; initialRef?: string }) {
+export default function SynergyCenter({ onMenuClick, initialRef, initialComment }: { onMenuClick?: () => void; initialRef?: string; initialComment?: string }) {
   const { role, user, can } = useAuth();
+  const router = useRouter();
   const isStaff    = role === 'staff';
   const canUnitCode = can('synergy.unit_code');
 
@@ -3120,6 +3162,9 @@ export default function SynergyCenter({ onMenuClick, initialRef }: { onMenuClick
   const [extractedFields, setExtractedFields] = useState<Record<string, string>>({});
   const [extractRevision, setExtractRevision] = useState(0);
   const [selected, setSelected]         = useState<Inquiry | null>(null);
+  // Set when an inquiry is opened from a notification or link: the drawer lands on Details/Thread and highlights the comment
+  const [deepLink, setDeepLink]         = useState<{ key: number; commentId: string | null } | null>(null);
+  const handledLink = useRef<string | null>(null);
   const [unreadCount, setUnreadCount]   = useState(0);
   // Guardrail modal — shown when staff tries to open another staff member's inquiry
   const [guardrail, setGuardrail]       = useState<Inquiry | null>(null);
@@ -3170,12 +3215,31 @@ export default function SynergyCenter({ onMenuClick, initialRef }: { onMenuClick
   useEffect(() => { load(); loadAgents(); loadUnread(); }, []);
 
   // Auto-open inquiry when arriving via deep link
-  useEffect(() => {
-    if (initialRef && inquiries.length > 0 && !selected) {
-      const match = inquiries.find(i => i.ref_no === initialRef);
-      if (match) setSelected(match);
+  // Open an inquiry from a notification / link: by id or ref, landing on the thread (and one comment if given)
+  const openInquiryLink = async (opts: { id?: string | null; ref?: string | null; commentId?: string | null }): Promise<boolean> => {
+    let inq = inquiries.find(i => (opts.id && i.id === opts.id) || (opts.ref && i.ref_no === opts.ref));
+    if (!inq && opts.id) {
+      const r = await authedFetch(`/api/inquiries/${opts.id}`).catch(() => null);
+      if (r?.ok) inq = (await r.json()).inquiry as Inquiry;
     }
-  }, [initialRef, inquiries]);
+    if (!inq) return false;
+    setTab('inquiries');
+    setDeepLink({ key: Date.now(), commentId: opts.commentId ?? null });
+    handleSelectInquiry(inq);
+    return true;
+  };
+  const openFromNotification = (n: Notification) => openInquiryLink({ id: n.inquiry_id, ref: n.ref_no, commentId: n.comment_id });
+
+  // Deep link from the bell or an email: /synergy?inquiry=REF[&comment=ID]. Handled once, then the URL is cleaned
+  // so the same link works again next time (even when the drawer is already open on another inquiry).
+  useEffect(() => {
+    if (!initialRef) { handledLink.current = null; return; }
+    if (inquiries.length === 0) return;
+    const key = `${initialRef}|${initialComment ?? ''}`;
+    if (handledLink.current === key) return;
+    handledLink.current = key;
+    openInquiryLink({ ref: initialRef, commentId: initialComment ?? null }).finally(() => router.replace('/synergy', { scroll: false }));
+  }, [initialRef, initialComment, inquiries]);
 
   const openForm = () => { setFormError(null); setExtractedFields({}); setExtractRevision(0); setShowForm(true); };
 
@@ -3653,7 +3717,7 @@ export default function SynergyCenter({ onMenuClick, initialRef }: { onMenuClick
 
         {tab === 'notifications' && (
           <div style={{ minHeight: 'calc(100vh - 200px)' }}>
-            <NotificationsPanel />
+            <NotificationsPanel onOpen={openFromNotification} />
           </div>
         )}
 
@@ -3691,8 +3755,9 @@ export default function SynergyCenter({ onMenuClick, initialRef }: { onMenuClick
       {/* ── Inquiry Detail Drawer ── */}
       {selected && (
         <InquiryDrawer
+          key={selected.id}   // a link can switch inquiry while the drawer is open: start from fresh state
           inquiry={selected}
-          onClose={() => setSelected(null)}
+          onClose={() => { setSelected(null); setDeepLink(null); }}
           onUpdate={updated => {
             // A handler who hands the inquiry on may no longer be a party to it — close it instead of leaving a dead drawer.
             if (isStaff && agents.length > 0 && !isInquiryParty(updated, user?.email, myAgentCode)) {
@@ -3703,6 +3768,7 @@ export default function SynergyCenter({ onMenuClick, initialRef }: { onMenuClick
             setSelected(updated);
             setInquiries(prev => prev.map(i => i.id === updated.id ? updated : i));
           }}
+          deepLink={deepLink}
           agents={agents}
           onAgentAdded={a => setAgents(prev => [...prev, a].sort((x, y) => x.agent_code.localeCompare(y.agent_code)))}
         />

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
+import { refNosFor } from '@/lib/notificationEnrich';
 
 function adminClient(schema = 'public') {
   return createClient(
@@ -27,6 +28,11 @@ export interface BellItem {
   title:      string;
   body:       string;
   created_at: string;
+  /** Set for items backed by a notifications row: lets the bell mark them read. */
+  is_read?:    boolean;
+  /** Set for inquiry items (assignment, mention): where a click should go. */
+  ref_no?:     string | null;
+  comment_id?: string | null;
 }
 
 export async function GET(req: NextRequest) {
@@ -80,7 +86,7 @@ export async function GET(req: NextRequest) {
       .limit(20),
     sb
       .from('notifications')
-      .select('id, type, title, body, created_at, inquiry_id')
+      .select('*')   // '*' so the query still works before the comment_id migration is run
       .in('type', ['card_assigned', 'mention'])
       .eq('target_user_email', auth.auth.email)
       .gte('created_at', ago48h)
@@ -168,8 +174,12 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  const refs = await refNosFor(sb, (assignments ?? []).map((a: { inquiry_id?: string }) => a.inquiry_id));
   for (const a of assignments ?? []) {
     items.push({
+      is_read:    !!a.is_read,
+      ref_no:     a.inquiry_id ? refs.get(a.inquiry_id) ?? null : null,
+      comment_id: a.comment_id ?? null,
       id:         a.id,
       type:       (a.type === 'mention' ? 'mention' : 'card_assigned') as BellItemType,
       title:      a.title ?? 'Inquiry assigned to you',

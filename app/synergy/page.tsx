@@ -8,7 +8,8 @@ function SynergyInner() {
   const { openNav } = useNav();
   const params = useSearchParams();
   const initialRef = params.get('inquiry') ?? undefined;
-  return <SynergyCenter onMenuClick={openNav} initialRef={initialRef} />;
+  const initialComment = params.get('comment') ?? undefined;
+  return <SynergyCenter onMenuClick={openNav} initialRef={initialRef} initialComment={initialComment} />;
 }
 
 export default function SynergyPage() {

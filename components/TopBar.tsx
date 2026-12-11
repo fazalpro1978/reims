@@ -2,6 +2,8 @@
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import { notificationPath } from '../lib/notificationLink';
 import { ThemePanel } from './ThemeSwitcher';
 import { useAuth } from '../contexts/AuthContext';
 import { authedFetch } from '../lib/authedFetch';
@@ -31,7 +33,10 @@ const INTERNAL_ROLES = new Set(['superuser', 'administrator', 'staff']);
 const NOTIF_LS_KEY = 'reims_notif_last_seen';
 
 type BellItemType = 'pipeline_done' | 'pipeline_failed' | 'pipeline_killed' | 'expiry_critical' | 'expiry_soon' | 'card_assigned' | 'mention' | 'registration_pending' | 'broadcast';
-interface BellItem { id: string; type: BellItemType; title: string; body: string; created_at: string; }
+interface BellItem { id: string; type: BellItemType; title: string; body: string; created_at: string; is_read?: boolean; ref_no?: string | null; comment_id?: string | null; }
+
+/** Items backed by a notification row carry their own read flag; the rest use the last-opened time. */
+const isUnread = (i: BellItem, lastSeen: Date) => i.is_read !== undefined ? !i.is_read : new Date(i.created_at) > lastSeen;
 
 function timeAgo(iso: string): string {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -55,6 +60,7 @@ const TYPE_META: Record<BellItemType, { icon: string; color: string }> = {
 
 export default function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
   const { user, signOut } = useAuth();
+  const router = useRouter();
 
   const [settingsOpen,     setSettingsOpen    ] = useState(false);
   const [userMenuOpen,     setUserMenuOpen    ] = useState(false);
@@ -187,7 +193,19 @@ export default function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
     setUserMenuOpen(false);
   };
 
-  const unreadCount = notifItems.filter(i => new Date(i.created_at) > lastSeen).length;
+  const unreadCount = notifItems.filter(i => isUnread(i, lastSeen)).length;
+
+  // Clicking an item marks it read and opens what it is about (inquiry + thread for assignments and mentions)
+  const openItem = (item: BellItem) => {
+    if (item.type === 'registration_pending') { setNotifOpen(false); setApprovalPanelOpen(true); return; }
+    if (!item.ref_no) return;
+    if (item.is_read === false) {
+      setNotifItems(prev => prev.map(i => i.id === item.id ? { ...i, is_read: true } : i));
+      authedFetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [item.id] }) }).catch(() => {});
+    }
+    setNotifOpen(false);
+    router.push(notificationPath(item.ref_no, item.comment_id));
+  };
 
   const initials = user?.fullName
     ? user.fullName.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
@@ -381,13 +399,13 @@ export default function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
                     ) : (
                       notifItems.map(item => {
                         const meta  = TYPE_META[item.type];
-                        const isNew = new Date(item.created_at) > lastSeen;
-                        const clickable = item.type === 'registration_pending';
+                        const isNew = isUnread(item, lastSeen);
+                        const clickable = item.type === 'registration_pending' || !!item.ref_no;
                         return (
                           <div
                             key={item.id}
-                            onClick={clickable ? () => { setNotifOpen(false); setApprovalPanelOpen(true); } : undefined}
-                            className={`px-4 py-3 border-b border-[#1e1e1e] last:border-0 ${isNew ? 'bg-[#ffffff06]' : ''}${clickable ? ' cursor-pointer hover:bg-[#ffffff08]' : ''}`}
+                            onClick={clickable ? () => openItem(item) : undefined}
+                            className={`px-4 py-3 border-b border-[#1e1e1e] last:border-0 ${isNew ? 'bg-[#ffffff06]' : item.is_read ? 'opacity-60' : ''}${clickable ? ' cursor-pointer hover:bg-[#ffffff08]' : ''}`}
                           >
                             <div className="flex items-start gap-3">
                               <span

@@ -10,6 +10,7 @@ import { authorizeInquiry } from '@/lib/inquiryAccessServer';
 import fs from 'fs';
 import path from 'path';
 import { appUrl as getAppUrl } from '@/lib/appUrl';
+import { notificationPath } from '@/lib/notificationLink';
 
 const AGENT_BROKER_PATCHABLE = ['assigned_unit_id', 'assigned_unit_id_2', 'assigned_unit_id_3'];
 
@@ -157,7 +158,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         const bell = await bellNotify(admin, { email: newStaffEmail, type: 'card_assigned', title: 'Inquiry assigned to you', body: notifBody, inquiry_id: params.id });
         if (!bell) notifyWarnings.push(`In-app notification to ${handlerName} could not be saved`);
         if (newStaffEmail.toLowerCase() !== actor.email.toLowerCase()) {
-          const link = `${getAppUrl()}/synergy?inquiry=${encodeURIComponent(String(inq.ref_no))}`;
+          const link = `${getAppUrl()}${notificationPath(String(inq.ref_no))}`;
           const mail = await sendMail(newStaffEmail, `You are now the handler — ${inq.ref_no}`,
             `<p style="font-family:Arial,sans-serif;font-size:14px;color:#222;"><b>${esc(actor.name)}</b> assigned you as the handler of inquiry <b>${esc(String(inq.ref_no))}</b> (${esc(String(inq.client_name ?? ''))}).</p><p style="font-family:Arial,sans-serif;font-size:14px;"><a href="${link}">Open the inquiry</a></p>`);
           if (!mail.ok) notifyWarnings.push(`Email to handler ${handlerName} failed (${mail.reason})`);
@@ -201,7 +202,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
         const logoBuf = fs.readFileSync(path.join(process.cwd(), 'public/brand/logo-email.png'));
         const appUrl = getAppUrl();
-        const inquiryLink = `${appUrl}/synergy?inquiry=${encodeURIComponent(String(inq.ref_no))}`;
+        const inquiryLink = `${appUrl}${notificationPath(String(inq.ref_no))}`;
 
         const resend = new Resend(process.env.RESEND_API_KEY);
         const sent = await resend.emails.send({
