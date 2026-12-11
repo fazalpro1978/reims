@@ -3,7 +3,9 @@ import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
 import { authorizeInquiry } from '@/lib/inquiryAccessServer';
 import { canAccessInquiry } from '@/lib/inquiryAccess';
-import { Resend } from 'resend';
+import { loadActiveProfiles, resolveMentions } from '@/lib/mentions';
+import { bellNotify, sendMail } from '@/lib/inquiryNotify';
+import { logInquiryEvent } from '@/lib/inquiryEvents';
 import { appUrl as getAppUrl } from '@/lib/appUrl';
 
 export const dynamic = 'force-dynamic';
@@ -12,17 +14,6 @@ const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
 );
-
-const resend = new Resend(process.env.RESEND_API_KEY);
-
-// ─── Mention parser ───────────────────────────────────────────────────────────
-// Extracts @Name tokens from comment body
-function parseMentionNames(body: string): string[] {
-  // Captures up to 3-word names after @ — stops before any non-letter char
-  const matches = body.match(/@([A-Za-z]+(?:\s[A-Za-z]+){0,2})(?=[^A-Za-z]|$)/g) ?? [];
-  const seen = new Set<string>();
-  return matches.map(m => m.slice(1).trim()).filter(n => { if (seen.has(n)) return false; seen.add(n); return true; });
-}
 
 // ─── Email builder ─────────────────────────────────────────────────────────────
 function buildMentionEmail(ctx: {
@@ -206,23 +197,16 @@ export async function POST(
     .eq('id', params.id)
     .single();
 
-  // Parse @mentions and resolve to staff profiles
-  const mentionedNames = parseMentionNames(body.body);
-  let mentionedProfiles: { id: string; email: string; full_name: string | null; phone: string | null }[] = [];
+  // Resolve @mentions against active people (longest name wins, case-insensitive)
+  const people = await loadActiveProfiles(admin);
+  const { resolved, unresolved: unresolvedMentions } = resolveMentions(body.body, people);
+  const mentionedProfiles: { id: string; email: string; full_name: string | null }[] = [];
   const skippedMentions: string[] = [];
-
-  if (mentionedNames.length > 0) {
-    const { data: profiles } = await admin
-      .from('profiles')
-      .select('id, email, full_name, phone, role, agent_code')
-      .in('full_name', mentionedNames)
-      .eq('is_active', true);
-    // Only people who may view this inquiry (administrators, superusers, owner, handler, assigned consultant) are notified:
-    // emailing the comment text to anyone else would bypass the access rule.
-    for (const p of (profiles ?? []) as { id: string; email: string; full_name: string | null; phone: string | null; role: string; agent_code: string | null }[]) {
-      if (inq && canAccessInquiry(p.role, inq, p.email, p.agent_code)) mentionedProfiles.push({ id: p.id, email: p.email, full_name: p.full_name, phone: p.phone });
-      else skippedMentions.push(p.full_name ?? p.email);
-    }
+  // Only people who may view this inquiry (administrators, superusers, owner, handler, assigned consultant) are notified:
+  // sending the comment text to anyone else would bypass the access rule.
+  for (const p of resolved) {
+    if (inq && canAccessInquiry(p.role, inq, p.email, p.agent_code)) mentionedProfiles.push({ id: p.id, email: p.email, full_name: p.full_name });
+    else skippedMentions.push(p.full_name ?? p.email);
   }
 
   // Insert comment
@@ -240,42 +224,39 @@ export async function POST(
 
   if (insertErr) return NextResponse.json({ error: insertErr.message }, { status: 500 });
 
-  // Auto-archive into ledger (unit_code NULL = inquiry-level comment)
-  await admin.from('cr_synergy_unit_activity_logs').insert({
-    lead_id:        params.id,
-    unit_code:      null,
-    smart_code:     null,
-    author_id:      auth.auth.uid,
-    author_name:    auth.auth.fullName || auth.auth.email,
-    pipeline_stage: 'comment',
-    note:           body.body.trim(),
-  });
+  // Archive into the ledger. unit_code is NOT NULL until the migration is run, so fall back to a dash.
+  const ledgerRow = {
+    lead_id: params.id, smart_code: null, author_id: auth.auth.uid,
+    author_name: auth.auth.fullName || auth.auth.email, pipeline_stage: 'comment', note: body.body.trim(),
+  };
+  let ledgerErr = (await admin.from('cr_synergy_unit_activity_logs').insert({ ...ledgerRow, unit_code: null })).error;
+  if (ledgerErr) ledgerErr = (await admin.from('cr_synergy_unit_activity_logs').insert({ ...ledgerRow, unit_code: '—' })).error;
+  if (ledgerErr) console.error('[comments] ledger archive failed:', ledgerErr.message);
 
-  // Dispatch email + wa.me to each @mentioned staff member
-  if (mentionedProfiles.length > 0 && inq) {
-    const appUrl  = getAppUrl();
+  // Notify each @mentioned person (bell + email); report anything that could not be delivered
+  const notified: string[] = [];
+  const emailFailed: string[] = [];
+  if (inq) {
     const senderName = auth.auth.fullName || auth.auth.email;
-
-    await Promise.allSettled(
-      mentionedProfiles.map(profile =>
-        resend.emails.send({
-          from:    process.env.RESEND_FROM!,
-          to:      [profile.email],
-          subject: `[REIMS] ${senderName} mentioned you on ${inq.ref_no}`,
-          html:    buildMentionEmail({
-            recipient_name: profile.full_name ?? profile.email,
-            sender_name:    senderName,
-            body:           body.body!.trim(),
-            ref_no:         inq.ref_no,
-            client_name:    inq.client_name,
-            status:         inq.status,
-            phone:          profile.phone,
-            inquiry_id:     params.id,
-          }),
-        }),
-      ),
-    );
+    for (const profile of mentionedProfiles) {
+      if (profile.email.toLowerCase() === auth.auth.email.toLowerCase()) continue;   // never notify yourself
+      const name = profile.full_name ?? profile.email;
+      const bell = await bellNotify(admin, {
+        email: profile.email, type: 'mention', title: `${senderName} mentioned you`,
+        body: `${inq.ref_no} — ${body.body.trim().slice(0, 120)}`, inquiry_id: params.id,
+      });
+      const mail = await sendMail(profile.email, `[REIMS] ${senderName} mentioned you on ${inq.ref_no}`, buildMentionEmail({
+        recipient_name: name, sender_name: senderName, body: body.body.trim(), ref_no: inq.ref_no,
+        client_name: inq.client_name, status: inq.status, phone: null, inquiry_id: params.id,
+      }));
+      if (bell || mail.ok) notified.push(name);
+      if (!mail.ok) emailFailed.push(name);
+    }
+    if (mentionedProfiles.length) {
+      await logInquiryEvent(admin, params.id, 'mention', { name: senderName, email: auth.auth.email },
+        { text: `Mentioned ${mentionedProfiles.map(p => p.full_name ?? p.email).join(', ')}` });
+    }
   }
 
-  return NextResponse.json({ comment, skippedMentions }, { status: 201 });
+  return NextResponse.json({ comment, skippedMentions, unresolvedMentions, notified, emailFailed }, { status: 201 });
 }

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export type InquiryEventType = 'created' | 'match_auto' | 'match_manual' | 'match_bulk';
+export type InquiryEventType = 'created' | 'match_auto' | 'match_manual' | 'match_bulk' | 'assignment' | 'status' | 'mention';
 
 // Best-effort audit write: a failure here (e.g. migration not yet run) must never break the user's action.
 export async function logInquiryEvent(

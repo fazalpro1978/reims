@@ -17,6 +17,7 @@ export type BellItemType =
   | 'expiry_critical'
   | 'expiry_soon'
   | 'card_assigned'
+  | 'mention'
   | 'registration_pending'
   | 'broadcast';
 
@@ -79,8 +80,8 @@ export async function GET(req: NextRequest) {
       .limit(20),
     sb
       .from('notifications')
-      .select('id, title, body, created_at, inquiry_id')
-      .eq('type', 'card_assigned')
+      .select('id, type, title, body, created_at, inquiry_id')
+      .in('type', ['card_assigned', 'mention'])
       .eq('target_user_email', auth.auth.email)
       .gte('created_at', ago48h)
       .order('created_at', { ascending: false })
@@ -170,7 +171,7 @@ export async function GET(req: NextRequest) {
   for (const a of assignments ?? []) {
     items.push({
       id:         a.id,
-      type:       'card_assigned',
+      type:       (a.type === 'mention' ? 'mention' : 'card_assigned') as BellItemType,
       title:      a.title ?? 'Inquiry assigned to you',
       body:       a.body ?? '',
       created_at: a.created_at,

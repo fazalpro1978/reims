@@ -2252,7 +2252,13 @@ function CommentThread({ inquiryId, currentUserId, isSuperuser }: {
       setDraft('');
       setMentionQuery(null);
       const skipped: string[] = json.skippedMentions ?? [];
-      setNotice(skipped.length ? `Not notified — cannot view this inquiry: ${skipped.join(', ')}. Ask an Administrator to assign them first.` : null);
+      const unresolved: string[] = json.unresolvedMentions ?? [];
+      const mailFailed: string[] = json.emailFailed ?? [];
+      const parts: string[] = [];
+      if (skipped.length)    parts.push(`Not notified — cannot view this inquiry: ${skipped.join(', ')}. Ask an Administrator to assign them first.`);
+      if (unresolved.length) parts.push(`No active user found for ${unresolved.join(', ')} — nobody was notified for ${unresolved.length > 1 ? 'these' : 'this'}.`);
+      if (mailFailed.length) parts.push(`Notified in the app, but the email failed for: ${mailFailed.join(', ')}.`);
+      setNotice(parts.length ? parts.join(' ') : null);
     }
   };
 
@@ -2416,7 +2422,8 @@ function Ledger({ inquiryId, status, isSuperuser, refreshKey }: {
     const { date, time } = ledgerFmt(ev.created_at);
     const who = ev.actor_name ? `${ev.actor_name}${ev.actor_code ? ` (${ev.actor_code})` : ''}` : '—';
     const n = typeof ev.details?.matched === 'number' ? ` · ${ev.details.matched} match${ev.details.matched === 1 ? '' : 'es'}` : '';
-    return { id: ev.id, at: ev.created_at, line: `—, —, ${who}, ${date}, ${time} : '${EVENT_LABEL[ev.event_type] ?? ev.event_type}${n}'` };
+    const text = typeof ev.details?.text === 'string' ? ev.details.text : `${EVENT_LABEL[ev.event_type] ?? ev.event_type}${n}`;
+    return { id: ev.id, at: ev.created_at, line: `—, —, ${who}, ${date}, ${time} : '${text}'` };
   });
 
   const handleDelete = async (id: string) => {
@@ -2497,6 +2504,7 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
   const [ledgerRefreshKey,    setLedgerRefreshKey]    = useState(0);
   const [detailSaveStatus, setDetailSaveStatus] = useState<'idle'|'saving'|'saved'|'error'>('idle');
   const [detailError, setDetailError] = useState('');
+  const [notifyNotice, setNotifyNotice] = useState('');
   const [notesState, setNotesState] = useState<'idle'|'saving'|'saved'|'error'>('idle');
   const [agentCode, setAgentCode]         = useState(inquiry.assigned_agent ?? '');
   const [staffEmail,      setStaffEmail]      = useState(inquiry.staff_email     ?? '');
@@ -2572,6 +2580,7 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { error: data?.error ?? `Save failed (${res.status})` };
       if (data.inquiry) onUpdate(data.inquiry);
+      if (Array.isArray(data.notifyWarnings)) setNotifyNotice(data.notifyWarnings.join(' · '));
       return data;
     } catch {
       return { error: 'Network error — nothing was saved' };
@@ -2683,6 +2692,8 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded }: {
             </div>
           )}
         </div>
+
+        {notifyNotice && <p className="px-5 py-1.5 text-[10px] text-amber-400 border-b border-[#1a1a1a] shrink-0">{notifyNotice}</p>}
 
         {/* Persistent consultant reassignment strip */}
         <div className="px-5 py-2.5 border-b border-[#1a1a1a] shrink-0 flex items-center gap-3">

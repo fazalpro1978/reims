@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
 import { roleHasPermission } from '@/lib/permissionsServer';
+import { bellNotify, sendMail, esc } from '@/lib/inquiryNotify';
+import { logInquiryEvent } from '@/lib/inquiryEvents';
 import { Resend } from 'resend';
 import { isInquiryParty, canReassignInquiry, REASSIGN_FIELDS } from '@/lib/inquiryAccess';
 import { authorizeInquiry } from '@/lib/inquiryAccessServer';
@@ -118,16 +120,21 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     // Capture existing assignment values before update to detect changes
     let prevStaffEmail: string | null = null;
     let prevAgentCode: string | null = null;
+    let prevStatus: string | null = null;
+    let prevStaffName: string | null = null;
     const trackingAssignment = 'staff_email' in allowed || 'assigned_agent' in allowed;
-    if (trackingAssignment) {
+    if (trackingAssignment || 'status' in allowed) {
       const { data: prev } = await admin
         .from('inquiries')
-        .select('staff_email, assigned_agent')
+        .select('staff_email, staff_name, assigned_agent, status')
         .eq('id', params.id)
         .single();
       prevStaffEmail = prev?.staff_email ?? null;
+      prevStaffName  = prev?.staff_name ?? null;
       prevAgentCode  = prev?.assigned_agent ?? null;
+      prevStatus     = prev?.status ?? null;
     }
+    const notifyWarnings: string[] = [];
 
     const { data, error } = await admin
       .from('inquiries')
@@ -138,32 +145,47 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     if (error) return NextResponse.json({ error: 'Database error' }, { status: 500 });
 
-    // Insert in-app bell notifications for assignment changes
+    // Assignment notifications: resolve the person, notify in-app (and by email for the handler), and report gaps
+    const actor = { name: auth.auth.fullName || auth.auth.email, email: auth.auth.email };
     if (trackingAssignment && data) {
       const inq = data as Record<string, unknown>;
       const notifBody = `${inq.ref_no ?? ''} — ${inq.client_name ?? ''}`.trim().replace(/^—\s*/, '').replace(/\s*—\s*$/, '');
 
       const newStaffEmail = (allowed['staff_email'] as string | null) ?? null;
       if ('staff_email' in allowed && newStaffEmail && newStaffEmail !== prevStaffEmail) {
-        void (async () => { try { await admin.from('notifications').insert({ type: 'card_assigned', title: 'Inquiry assigned to you', body: notifBody, inquiry_id: params.id, target_user_email: newStaffEmail }); } catch {} })();
+        const handlerName = (allowed['staff_name'] as string | null) ?? newStaffEmail;
+        const bell = await bellNotify(admin, { email: newStaffEmail, type: 'card_assigned', title: 'Inquiry assigned to you', body: notifBody, inquiry_id: params.id });
+        if (!bell) notifyWarnings.push(`In-app notification to ${handlerName} could not be saved`);
+        if (newStaffEmail.toLowerCase() !== actor.email.toLowerCase()) {
+          const link = `${getAppUrl()}/synergy?inquiry=${encodeURIComponent(String(inq.ref_no))}`;
+          const mail = await sendMail(newStaffEmail, `You are now the handler — ${inq.ref_no}`,
+            `<p style="font-family:Arial,sans-serif;font-size:14px;color:#222;"><b>${esc(actor.name)}</b> assigned you as the handler of inquiry <b>${esc(String(inq.ref_no))}</b> (${esc(String(inq.client_name ?? ''))}).</p><p style="font-family:Arial,sans-serif;font-size:14px;"><a href="${link}">Open the inquiry</a></p>`);
+          if (!mail.ok) notifyWarnings.push(`Email to handler ${handlerName} failed (${mail.reason})`);
+        }
+        await logInquiryEvent(admin, params.id, 'assignment', actor, { text: `Handler: ${prevStaffName ?? prevStaffEmail ?? 'none'} → ${handlerName}` });
       }
 
       const newAgentCode = (allowed['assigned_agent'] as string | null) ?? null;
       if ('assigned_agent' in allowed && newAgentCode && newAgentCode !== prevAgentCode) {
-        void (async () => {
-          try {
-            const { data: agentRow } = await admin.from('cr_agents').select('email').eq('agent_code', newAgentCode).maybeSingle();
-            if (agentRow?.email) {
-              await admin.from('notifications').insert({ type: 'card_assigned', title: 'Inquiry assigned to you', body: notifBody, inquiry_id: params.id, target_user_email: agentRow.email });
-            }
-          } catch {}
-        })();
+        const { data: agentRow } = await admin.from('cr_agents').select('email, full_name').eq('agent_code', newAgentCode).maybeSingle();
+        if (!agentRow?.email) {
+          notifyWarnings.push(`Consultant ${agentRow?.full_name ?? newAgentCode} has no email in the registry — not notified`);
+        } else {
+          const bell = await bellNotify(admin, { email: agentRow.email, type: 'card_assigned', title: 'Inquiry assigned to you', body: notifBody, inquiry_id: params.id });
+          if (!bell) notifyWarnings.push(`In-app notification to ${agentRow.full_name ?? newAgentCode} could not be saved`);
+        }
+        await logInquiryEvent(admin, params.id, 'assignment', actor, { text: `Consultant: ${prevAgentCode ?? 'none'} → ${agentRow?.full_name ?? newAgentCode}` });
       }
+    }
+    if ('status' in allowed && allowed.status && prevStatus && allowed.status !== prevStatus) {
+      await logInquiryEvent(admin, params.id, 'status', actor, { text: `Status: ${prevStatus} → ${String(allowed.status)}` });
     }
 
     // Send assignment email if assigned_agent changed to a non-null value
     const newAgent = allowed['assigned_agent'];
-    if (newAgent && typeof newAgent === 'string' && process.env.RESEND_API_KEY) {
+    if (newAgent && typeof newAgent === 'string' && newAgent !== prevAgentCode) {
+      if (!process.env.RESEND_API_KEY) notifyWarnings.push('Email is not configured — consultant not emailed');
+      else {
       const { data: agent } = await admin
         .from('cr_agents')
         .select('full_name, email')
@@ -182,7 +204,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         const inquiryLink = `${appUrl}/synergy?inquiry=${encodeURIComponent(String(inq.ref_no))}`;
 
         const resend = new Resend(process.env.RESEND_API_KEY);
-        await resend.emails.send({
+        const sent = await resend.emails.send({
           from: `Vanguard REOS <${process.env.RESEND_FROM ?? 'noreply@privegroupre.com'}>`,
           to: agent.email,
           subject: `New Task Assigned — ${inq.ref_no} · Please Action`,
@@ -272,7 +294,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 </table>
 </body>
 </html>`,
-        }).catch(() => { /* non-critical — don't fail the PATCH if email errors */ });
+        }).catch((e: unknown) => ({ error: { message: e instanceof Error ? e.message : 'send failed' } }));
+        if (sent && 'error' in sent && sent.error) notifyWarnings.push(`Email to consultant ${agent.email} failed (${sent.error.message})`);
+      }
       }
     }
 
@@ -372,7 +396,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       }
     }
 
-    return NextResponse.json({ inquiry: data });
+    return NextResponse.json({ inquiry: data, notifyWarnings });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Update failed' }, { status: 500 });
   }
