@@ -114,7 +114,10 @@ interface AgentProfile {
 interface StaffProfile {
   email: string;
   full_name: string | null;
+  role?: string;
 }
+
+const ROLE_BADGE: Record<string, string> = { superuser: 'Superuser', administrator: 'Admin', staff: 'Staff', agent: 'Agent', broker: 'Broker' };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -399,7 +402,7 @@ function StaffSearch({
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    authedFetch('/api/staff').then(r => r.json()).then(d => {
+    authedFetch('/api/staff?for=handler').then(r => r.json()).then(d => {
       setStaff((d.staff ?? []) as StaffProfile[]);
     }).catch(() => {});
   }, []);
@@ -444,7 +447,7 @@ function StaffSearch({
         autoFocus
         value={q}
         onChange={e => setQ(e.target.value)}
-        placeholder="Search staff…"
+        placeholder="Search administrators, superusers, staff…"
         className="w-full px-3 py-2 bg-transparent text-xs text-[#e0e0e0] outline-none border-b border-[#1a1a1a] placeholder-[#444]"
       />
       <div className="max-h-32 overflow-y-auto">
@@ -460,7 +463,7 @@ function StaffSearch({
               <span className="text-[8px] font-bold text-[#c9a84c]">S</span>
             </div>
             <div className="min-w-0">
-              <p className="text-xs text-[#ccc] truncate">{s.full_name ?? s.email}</p>
+              <p className="text-xs text-[#ccc] truncate">{s.full_name ?? s.email}{s.role && <span className="ml-1.5 text-[9px] uppercase tracking-wider text-[#c9a84c]">{ROLE_BADGE[s.role] ?? s.role}</span>}</p>
               <p className="text-[10px] text-[#555] truncate">{s.email}</p>
             </div>
           </button>

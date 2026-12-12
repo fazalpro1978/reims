@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { appUrl as getAppUrl } from '@/lib/appUrl';
 import { notificationPath } from '@/lib/notificationLink';
+import { HANDLER_ROLES } from '@/lib/assignable';
 
 const AGENT_BROKER_PATCHABLE = ['assigned_unit_id', 'assigned_unit_id_2', 'assigned_unit_id_3'];
 
@@ -110,8 +111,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     // Inactive users cannot be assigned as handler or consultant
     if (typeof allowed.staff_email === 'string' && allowed.staff_email) {
-      const { data: hp } = await admin.from('profiles').select('is_active').eq('email', allowed.staff_email).maybeSingle();
+      const { data: hp } = await admin.from('profiles').select('is_active, role').eq('email', allowed.staff_email).maybeSingle();
       if (hp && !hp.is_active) return NextResponse.json({ error: 'That user is inactive and cannot be assigned' }, { status: 400 });
+      if (hp && !(HANDLER_ROLES as readonly string[]).includes(hp.role)) return NextResponse.json({ error: 'A handler must be an administrator, superuser or staff member' }, { status: 400 });
     }
     if (typeof allowed.assigned_agent === 'string' && allowed.assigned_agent) {
       const { data: ap } = await admin.from('profiles').select('is_active').eq('agent_code', allowed.assigned_agent).maybeSingle();
