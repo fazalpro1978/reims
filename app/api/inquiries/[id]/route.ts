@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireAuth } from '@/lib/serverAuth';
 import { roleHasPermission } from '@/lib/permissionsServer';
 import { bellNotify, sendMail, esc } from '@/lib/inquiryNotify';
-import { logInquiryEvent } from '@/lib/inquiryEvents';
+import { logInquiryEvent, postThreadNote } from '@/lib/inquiryEvents';
 import { Resend } from 'resend';
 import { isInquiryParty, canReassignInquiry, REASSIGN_FIELDS } from '@/lib/inquiryAccess';
 import { authorizeInquiry } from '@/lib/inquiryAccessServer';
@@ -139,6 +139,22 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     const notifyWarnings: string[] = [];
 
+    // Handler-first: a Consultant can only be assigned (or kept) when the inquiry has a Handler.
+    // The handler may be supplied in this same request; it is then saved and notified before the consultant.
+    if (trackingAssignment) {
+      const effectiveHandler = 'staff_email' in allowed ? (allowed.staff_email as string | null) : prevStaffEmail;
+      const effectiveAgent   = 'assigned_agent' in allowed ? (allowed.assigned_agent as string | null) : prevAgentCode;
+      if (effectiveAgent && !effectiveHandler) {
+        const clearing = 'staff_email' in allowed;
+        return NextResponse.json({
+          code: 'handler_required',
+          error: clearing
+            ? 'A consultant is assigned, so a handler is required. Reassign or remove the consultant first.'
+            : 'Assign a Handler (administrator, superuser or staff) before assigning a Consultant.',
+        }, { status: 409 });
+      }
+    }
+
     const { data, error } = await admin
       .from('inquiries')
       .update(allowed)
@@ -165,7 +181,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
             `<p style="font-family:Arial,sans-serif;font-size:14px;color:#222;"><b>${esc(actor.name)}</b> assigned you as the handler of inquiry <b>${esc(String(inq.ref_no))}</b> (${esc(String(inq.client_name ?? ''))}).</p><p style="font-family:Arial,sans-serif;font-size:14px;"><a href="${link}">Open the inquiry</a></p>`);
           if (!mail.ok) notifyWarnings.push(`Email to handler ${handlerName} failed (${mail.reason})`);
         }
-        await logInquiryEvent(admin, params.id, 'assignment', actor, { text: `Handler: ${prevStaffName ?? prevStaffEmail ?? 'none'} → ${handlerName}` });
+        const hText = `Handler: ${prevStaffName ?? prevStaffEmail ?? 'none'} → ${handlerName}`;
+        if (!(await logInquiryEvent(admin, params.id, 'assignment', actor, { text: hText }))) notifyWarnings.push('Handler change was not written to the ledger');
+        if (!(await postThreadNote(admin, params.id, { id: auth.auth.uid, name: actor.name }, `Assignment — ${hText}`))) notifyWarnings.push('Handler change was not written to the thread');
       }
 
       const newAgentCode = (allowed['assigned_agent'] as string | null) ?? null;
@@ -177,7 +195,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
           const bell = await bellNotify(admin, { email: agentRow.email, type: 'card_assigned', title: 'Inquiry assigned to you', body: notifBody, inquiry_id: params.id });
           if (!bell) notifyWarnings.push(`In-app notification to ${agentRow.full_name ?? newAgentCode} could not be saved`);
         }
-        await logInquiryEvent(admin, params.id, 'assignment', actor, { text: `Consultant: ${prevAgentCode ?? 'none'} → ${agentRow?.full_name ?? newAgentCode}` });
+        const cText = `Consultant: ${prevAgentCode ?? 'none'} → ${agentRow?.full_name ?? newAgentCode}`;
+        if (!(await logInquiryEvent(admin, params.id, 'assignment', actor, { text: cText }))) notifyWarnings.push('Consultant change was not written to the ledger');
+        if (!(await postThreadNote(admin, params.id, { id: auth.auth.uid, name: actor.name }, `Assignment — ${cText}`))) notifyWarnings.push('Consultant change was not written to the thread');
       }
     }
     if ('status' in allowed && allowed.status && prevStatus && allowed.status !== prevStatus) {

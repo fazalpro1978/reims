@@ -390,13 +390,14 @@ function AgentSearch({
 // ─── Staff Search (handler assignment for admins) ────────────────────────────
 
 function StaffSearch({
-  value, staffName, onSelect,
+  value, staffName, onSelect, startOpen = false,
 }: {
   value: string;
   staffName: string | null;
   onSelect: (email: string, name: string) => void;
+  startOpen?: boolean;
 }) {
-  const [open,  setOpen]  = useState(false);
+  const [open,  setOpen]  = useState(startOpen);
   const [q,     setQ]     = useState('');
   const [staff, setStaff] = useState<StaffProfile[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -2616,9 +2617,24 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded, deepL
     setSaving(false);
   };
 
+  // Handler-first: choosing a consultant on an inquiry with no handler opens a prompt to pick the handler first.
+  // Nothing is saved until the handler is chosen; the handler and consultant are then saved together, handler first.
+  const [handlerGate, setHandlerGate] = useState<string | null>(null);   // consultant code waiting for a handler
+
   const assignAgent = async (code: string) => {
+    if (code && !staffEmail) { setHandlerGate(code); return; }
+    const prev = agentCode;
     setAgentCode(code);
-    await patch({ assigned_agent: code || null });
+    const r = await patch({ assigned_agent: code || null });
+    if (r?.error) { setAgentCode(prev); setNotifyNotice(r.error); }
+  };
+
+  const confirmHandlerThenConsultant = async (email: string, name: string) => {
+    const code = handlerGate;
+    if (!code) return;
+    const r = await patch({ staff_email: email, staff_name: name || null, staff_assigned_at: new Date().toISOString(), assigned_agent: code });
+    if (r?.error) { setNotifyNotice(r.error); return; }
+    setStaffEmail(email); setStaffName(name || null); setAgentCode(code); setHandlerGate(null);
   };
 
   const assignUnit = async (slot: 1 | 2 | 3, unit: AssignedUnit | null) => {
@@ -2632,10 +2648,12 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded, deepL
   };
 
   const assignHandler = async (email: string, name: string) => {
+    const prevEmail = staffEmail, prevName = staffName;
     setStaffEmail(email);
     setStaffName(name || null);
     const now = email ? new Date().toISOString() : null;
-    await patch({ staff_email: email || null, staff_name: name || null, staff_assigned_at: now });
+    const r = await patch({ staff_email: email || null, staff_name: name || null, staff_assigned_at: now });
+    if (r?.error) { setStaffEmail(prevEmail); setStaffName(prevName); setNotifyNotice(r.error); }   // e.g. a handler cannot be removed while a consultant is assigned
   };
 
   const sm = STATUS_META[status] ?? STATUS_META.new;
@@ -2716,6 +2734,22 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded, deepL
         </div>
 
         {notifyNotice && <p className="px-5 py-1.5 text-[10px] text-amber-400 border-b border-[#1a1a1a] shrink-0">{notifyNotice}</p>}
+
+        {handlerGate && (
+          <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/70 px-5">
+            <div className="w-full max-w-sm rounded-2xl border border-[#c9a84c55] bg-[#0d0d0d] p-5 shadow-2xl">
+              <p className="text-sm font-semibold text-[#e0e0e0]">Assign a Handler first</p>
+              <p className="mt-1.5 text-xs text-[#888] leading-relaxed">
+                {inquiry.ref_no} has no Handler yet. Choose an administrator, superuser or staff member as Handler. They are notified first,
+                then the Consultant ({agents.find(a => a.agent_code === handlerGate)?.full_name ?? handlerGate}) is assigned.
+              </p>
+              <div className="mt-3">
+                <StaffSearch value="" staffName={null} onSelect={confirmHandlerThenConsultant} startOpen />
+              </div>
+              <button onClick={() => setHandlerGate(null)} className="mt-3 text-[11px] text-[#666] hover:text-[#ccc]">Cancel — do not assign a consultant</button>
+            </div>
+          </div>
+        )}
 
         {/* Persistent consultant reassignment strip */}
         <div className="px-5 py-2.5 border-b border-[#1a1a1a] shrink-0 flex items-center gap-3">
