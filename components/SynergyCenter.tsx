@@ -2252,7 +2252,7 @@ function CommentThread({ inquiryId, currentUserId, isSuperuser, deepLink }: {
   const filteredMentions = mentionQuery !== null
     ? mentionUsers.filter(u =>
         (u.full_name ?? u.email).toLowerCase().includes(mentionQuery.toLowerCase()),
-      ).slice(0, 5)
+      )
     : [];
 
   const handleSubmit = async () => {
@@ -2337,7 +2337,7 @@ function CommentThread({ inquiryId, currentUserId, isSuperuser, deepLink }: {
       {/* Compose */}
       <div className="relative">
         {mentionQuery !== null && filteredMentions.length > 0 && (
-          <div className="absolute bottom-full left-0 right-0 mb-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg overflow-hidden z-10 shadow-xl">
+          <div className="absolute bottom-full left-0 right-0 mb-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg overflow-y-auto max-h-64 z-10 shadow-xl">
             {filteredMentions.map(u => (
               <button
                 key={u.id}
