@@ -245,21 +245,15 @@ function ElapsedCounter({ since, status }: { since: string; status: string }) {
 // ─── Agent Search (mirrors CodeRegistry AgentSearch) ─────────────────────────
 
 function AgentSearch({
-  agents, value, onSelect, onNewAgent,
+  agents, value, onSelect,
 }: {
   agents: AgentProfile[];
   value: string;
   onSelect: (code: string) => void;
-  onNewAgent: (a: AgentProfile) => void;
 }) {
-  const { can: canRegisterAgent } = useAuth();
+  const { can: canAddUser } = useAuth();
   const [open,     setOpen]     = useState(false);
   const [q,        setQ]        = useState('');
-  const [showForm, setShowForm] = useState(false);
-  const [newName,  setNewName]  = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [adding,   setAdding]   = useState(false);
-  const [addErr,   setAddErr]   = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
   const selected = agents.find(a => a.agent_code === value);
@@ -276,24 +270,6 @@ function AgentSearch({
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
-
-  async function handleAdd() {
-    if (!newName.trim()) return;
-    setAdding(true); setAddErr('');
-    try {
-      const res  = await fetch('/api/code-registry/agent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName: newName.trim(), email: newEmail.trim() || undefined }),
-      });
-      const json = await res.json();
-      if (!res.ok || json.error) { setAddErr('Failed to register agent. Try again.'); return; }
-      const a: AgentProfile = { agent_code: json.agentCode, full_name: json.fullName };
-      onNewAgent(a);
-      onSelect(json.agentCode);
-      setShowForm(false); setNewName(''); setNewEmail(''); setOpen(false);
-    } finally { setAdding(false); }
-  }
 
   return (
     <div ref={ref} className="relative">
@@ -337,51 +313,15 @@ function AgentSearch({
               <p className="px-3 py-3 text-sm text-[#555] text-center">No agents found</p>
             )}
           </div>
-          {canRegisterAgent('synergy.register_agent') && <div className="border-t border-[#1e1e1e] p-2">
-            {!showForm ? (
-              <button
-                onClick={() => { setShowForm(true); setAddErr(''); }}
-                className="w-full text-sm text-[#c9a84c] hover:text-[#dfc070] py-2 flex items-center justify-center gap-2 transition-colors"
-              >
-                <span className="text-lg leading-none">+</span> Register New Agent
-              </button>
-            ) : (
-              <div className="space-y-2 p-1">
-                <input
-                  autoFocus
-                  value={newName}
-                  onChange={e => { setNewName(e.target.value); setAddErr(''); }}
-                  onKeyDown={e => { if (e.key === 'Enter') handleAdd(); if (e.key === 'Escape') { setShowForm(false); setNewName(''); setNewEmail(''); } }}
-                  placeholder="Full name (e.g. Mohammed Al-Rashid)…"
-                  className="w-full bg-[#1a1a1a] border border-[#2a2a2a] text-[#e0e0e0] text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-[#c9a84c]/60 placeholder-[#555]"
-                />
-                <input
-                  type="email"
-                  value={newEmail}
-                  onChange={e => setNewEmail(e.target.value)}
-                  placeholder="Email for assignment notifications (optional)…"
-                  className="w-full bg-[#1a1a1a] border border-[#2a2a2a] text-[#e0e0e0] text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-[#c9a84c]/60 placeholder-[#555]"
-                />
-                {addErr && <p className="text-[11px] text-[#ef4444]">{addErr}</p>}
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleAdd}
-                    disabled={adding || !newName.trim()}
-                    className="flex-1 bg-[#c9a84c] hover:bg-[#dfc070] disabled:opacity-40 text-[#0f0f0f] text-sm font-bold py-2 rounded-lg transition-colors"
-                  >
-                    {adding ? 'Registering…' : 'Register'}
-                  </button>
-                  <button
-                    onClick={() => { setShowForm(false); setNewName(''); setNewEmail(''); setAddErr(''); }}
-                    className="px-3 text-[#888] hover:text-[#e0e0e0] text-sm transition-colors"
-                  >
-                    Cancel
-                  </button>
-                </div>
-                <p className="text-[10px] text-[#555]">Agent code auto-assigned from initials.</p>
-              </div>
-            )}
-          </div>}
+          {canAddUser('admin.users.add') && (
+            <div className="border-t border-[#1e1e1e] p-2">
+              <a href="/admin/users?add=1"
+                className="w-full text-sm text-[#c9a84c] hover:text-[#dfc070] py-2 flex items-center justify-center gap-2 transition-colors">
+                <span className="text-lg leading-none">+</span> Add User in User Management
+              </a>
+              <p className="text-[10px] text-[#555] text-center pb-1">Consultants come from active users. Add the person there, then assign.</p>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -2780,7 +2720,6 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded, deepL
                 agents={agents}
                 value={agentCode}
                 onSelect={assignAgent}
-                onNewAgent={a => { onAgentAdded(a); assignAgent(a.agent_code); }}
               />
             </div>
           ) : (

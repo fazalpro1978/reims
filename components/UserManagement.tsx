@@ -45,6 +45,8 @@ export default function UserManagement() {
   const [introMsg,    setIntroMsg  ] = useState<{ id: string; ok: boolean } | null>(null);
   const [error,       setError     ] = useState('');
   const [showAdd,   setShowAdd   ] = useState(false);
+  // Deep link from Synergy ("Add User in User Management"): /admin/users?add=1 opens the Add User form
+  useEffect(() => { if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('add') === '1' && can('admin.users.add')) setShowAdd(true); }, [me?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [addForm,   setAddForm   ] = useState({ email: '', full_name: '', role: 'staff', reims: true, dinges: false });
   const [adding,    setAdding    ] = useState(false);
   const [addErr,    setAddErr    ] = useState('');
