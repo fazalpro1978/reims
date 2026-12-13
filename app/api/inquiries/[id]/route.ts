@@ -118,12 +118,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     if (typeof allowed.assigned_agent === 'string' && allowed.assigned_agent) {
       const { data: ap } = await admin.from('profiles').select('is_active, role').eq('agent_code', allowed.assigned_agent).maybeSingle();
-      if (!ap) {
-        // No user account: only consultants a superuser registered in the agent registry are allowed
-        const { data: reg } = await admin.from('cr_agents').select('agent_code').eq('agent_code', allowed.assigned_agent).maybeSingle();
-        if (!reg) return NextResponse.json({ error: 'That consultant is not registered' }, { status: 400 });
-      } else if (!ap.is_active) return NextResponse.json({ error: 'That consultant is inactive and cannot be assigned' }, { status: 400 });
-      if (ap && !(await roleHasPermission(ap.role, 'synergy.consultant_eligible'))) return NextResponse.json({ error: 'That user\'s role cannot be assigned as Consultant' }, { status: 400 });
+      if (!ap) return NextResponse.json({ error: 'That consultant is not a registered user' }, { status: 400 });
+      if (!ap.is_active) return NextResponse.json({ error: 'That consultant is inactive and cannot be assigned' }, { status: 400 });
+      if (!(await roleHasPermission(ap.role, 'synergy.consultant_eligible'))) return NextResponse.json({ error: 'That user\'s role cannot be assigned as Consultant' }, { status: 400 });
     }
 
     // Capture existing assignment values before update to detect changes

@@ -20,7 +20,7 @@ function candidateCodes(fullName: string): string[] {
 
 /**
  * The single list of people who can be a CONSULTANT: every ACTIVE user in User Management whose role is eligible in the
- * role matrix (synergy.consultant_eligible), plus consultants a superuser registered with "+ Register New Agent" (no login).
+ * role matrix (synergy.consultant_eligible). Registry-only entries with no user account are not listed.
  * Anyone active who has no agent
  * code yet is given one here and mirrored into cr_agents, which is what assignment emails and access rules look up.
  */
@@ -53,13 +53,6 @@ export async function loadConsultants(admin: SupabaseClient<any, any, any>): Pro
       } catch { code = null; }
     }
     if (code) out.push({ agent_code: code, full_name: name, email: p.email, role: p.role });
-  }
-  // Registry-only consultants (no user account). Skip any whose email belongs to a user: that person is judged by their profile (active, eligible role).
-  const profileEmails = new Set(profiles.map(p => p.email.toLowerCase()));
-  for (const r of registry) {
-    if (r.email && profileEmails.has(r.email.toLowerCase())) continue;
-    if (out.some(o => o.agent_code === r.agent_code)) continue;
-    out.push({ agent_code: r.agent_code, full_name: r.full_name, email: r.email, role: null });
   }
   return out.sort((a, b) => a.agent_code.localeCompare(b.agent_code));
 }
