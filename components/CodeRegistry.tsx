@@ -2547,8 +2547,12 @@ function ZoneRegistryTab() {
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export default function CodeRegistry({ onMenuClick }: { onMenuClick?: () => void }) {
+  const { can } = useAuth();
+  const canRegister = can('registry.register');
   const [options,    setOptions]    = useState<Options | null>(null);
   const [activeTab,  setActiveTab]  = useState<'register' | 'smart-codes' | 'realtors' | 'zones'>('register');
+  // Register is deactivated unless the matrix grants it (superuser by default): land everyone else on Smart Codes
+  const tabNow = !canRegister && activeTab === 'register' ? 'smart-codes' : activeTab;
   const [loadError,  setLoadError]  = useState(false);
 
   useEffect(() => {
@@ -2607,10 +2611,14 @@ export default function CodeRegistry({ onMenuClick }: { onMenuClick?: () => void
             {(['register', 'smart-codes', 'realtors', 'zones'] as const).map(tab => (
               <button
                 key={tab}
-                onClick={() => setActiveTab(tab)}
+                onClick={() => { if (tab !== 'register' || canRegister) setActiveTab(tab); }}
+                disabled={tab === 'register' && !canRegister}
+                title={tab === 'register' && !canRegister ? 'Register is available to the Superuser only' : undefined}
                 className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
-                  activeTab === tab
+                  tabNow === tab
                     ? 'bg-[#c9a84c] text-[#0f0f0f]'
+                    : tab === 'register' && !canRegister
+                    ? 'text-[#444] cursor-not-allowed line-through decoration-[#444]'
                     : 'text-[#888] hover:text-[#e0e0e0]'
                 }`}
               >
@@ -2622,12 +2630,12 @@ export default function CodeRegistry({ onMenuClick }: { onMenuClick?: () => void
       </div>
 
       {/* Content */}
-      <div className={`${activeTab === 'smart-codes' ? 'max-w-screen-xl' : 'max-w-5xl'} mx-auto px-5 py-6`}>
-        {activeTab === 'register'
+      <div className={`${tabNow === 'smart-codes' ? 'max-w-screen-xl' : 'max-w-5xl'} mx-auto px-5 py-6`}>
+        {tabNow === 'register'
           ? <RegisterTab options={options} onEntityAdded={handleEntityAdded} onConfigAdded={handleConfigAdded} onAgentAdded={handleAgentAdded} onZoneAdded={handleZoneAdded} />
-          : activeTab === 'smart-codes'
+          : tabNow === 'smart-codes'
           ? <SmartCodesTab options={options} />
-          : activeTab === 'realtors'
+          : tabNow === 'realtors'
           ? <RealtorRegistryTab />
           : <ZoneRegistryTab />
         }

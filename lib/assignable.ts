@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { roleHasPermission } from '@/lib/permissionsServer';
 
-/** Roles that may be a Synergy inquiry HANDLER. */
-export const HANDLER_ROLES = ['superuser', 'administrator', 'staff'] as const;
-/** Roles that may be a CONSULTANT, or be @mentioned. */
+/** Roles that may be a Synergy inquiry HANDLER. Fixed (not matrix-configurable): oversight stays with administrators and superusers. */
+export const HANDLER_ROLES = ['superuser', 'administrator'] as const;
+/** Roles that may be @mentioned, and the pool a CONSULTANT is drawn from (narrowed by the matrix key synergy.consultant_eligible). */
 export const ASSIGNABLE_ROLES = ['superuser', 'administrator', 'staff', 'agent', 'broker'] as const;
 
 const ROLE_ORDER: Record<string, number> = { superuser: 0, administrator: 1, staff: 2, agent: 3, broker: 4 };
@@ -18,8 +19,9 @@ function candidateCodes(fullName: string): string[] {
 }
 
 /**
- * The single list of people who can be a CONSULTANT: every active superuser, administrator, staff, agent and broker,
- * plus registry-only consultants (registered with "+ Register New Agent", no login). Anyone active who has no agent
+ * The single list of people who can be a CONSULTANT: every ACTIVE user in User Management whose role is eligible in the
+ * role matrix (synergy.consultant_eligible), plus consultants a superuser registered with "+ Register New Agent" (no login).
+ * Anyone active who has no agent
  * code yet is given one here and mirrored into cr_agents, which is what assignment emails and access rules look up.
  */
 export async function loadConsultants(admin: SupabaseClient<any, any, any>): Promise<Consultant[]> {
@@ -35,6 +37,7 @@ export async function loadConsultants(admin: SupabaseClient<any, any, any>): Pro
   const out: Consultant[] = [];
   for (const p of profiles) {
     if (!p.is_active || !(ASSIGNABLE_ROLES as readonly string[]).includes(p.role)) continue;
+    if (!(await roleHasPermission(p.role, 'synergy.consultant_eligible'))) continue;
     let code = p.agent_code;
     const name = p.full_name ?? p.email;
     if (!code) {
@@ -51,7 +54,7 @@ export async function loadConsultants(admin: SupabaseClient<any, any, any>): Pro
     }
     if (code) out.push({ agent_code: code, full_name: name, email: p.email, role: p.role });
   }
-  // Registry-only consultants (no login). Skip any whose email belongs to a profile (that person is handled above, or is inactive).
+  // Registry-only consultants (no user account). Skip any whose email belongs to a user: that person is judged by their profile (active, eligible role).
   const profileEmails = new Set(profiles.map(p => p.email.toLowerCase()));
   for (const r of registry) {
     if (r.email && profileEmails.has(r.email.toLowerCase())) continue;

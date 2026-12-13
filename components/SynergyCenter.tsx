@@ -252,6 +252,7 @@ function AgentSearch({
   onSelect: (code: string) => void;
   onNewAgent: (a: AgentProfile) => void;
 }) {
+  const { can: canRegisterAgent } = useAuth();
   const [open,     setOpen]     = useState(false);
   const [q,        setQ]        = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -336,7 +337,7 @@ function AgentSearch({
               <p className="px-3 py-3 text-sm text-[#555] text-center">No agents found</p>
             )}
           </div>
-          <div className="border-t border-[#1e1e1e] p-2">
+          {canRegisterAgent('synergy.register_agent') && <div className="border-t border-[#1e1e1e] p-2">
             {!showForm ? (
               <button
                 onClick={() => { setShowForm(true); setAddErr(''); }}
@@ -380,7 +381,7 @@ function AgentSearch({
                 <p className="text-[10px] text-[#555]">Agent code auto-assigned from initials.</p>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>
@@ -448,7 +449,7 @@ function StaffSearch({
         autoFocus
         value={q}
         onChange={e => setQ(e.target.value)}
-        placeholder="Search administrators, superusers, staff…"
+        placeholder="Search administrators and superusers…"
         className="w-full px-3 py-2 bg-transparent text-xs text-[#e0e0e0] outline-none border-b border-[#1a1a1a] placeholder-[#444]"
       />
       <div className="max-h-32 overflow-y-auto">
@@ -2754,8 +2755,9 @@ function InquiryDrawer({ inquiry, onClose, onUpdate, agents, onAgentAdded, deepL
         {/* Persistent consultant reassignment strip */}
         <div className="px-5 py-2.5 border-b border-[#1a1a1a] shrink-0 flex items-center gap-3">
           <span className="text-[10px] text-[#555] uppercase tracking-wider shrink-0 w-[72px]">Consultant</span>
-          {agentCode && agents.find(a => a.agent_code === agentCode) ? (() => {
-            const a = agents.find(a => a.agent_code === agentCode)!;
+          {agentCode ? (() => {
+            // A consultant who is no longer active is not in the picker list, but stays visible on the inquiry until reassigned
+            const a = agents.find(a => a.agent_code === agentCode) ?? { agent_code: agentCode, full_name: `${agentCode} (inactive)` };
             return (
               <div className="flex items-center gap-2 flex-1 min-w-0">
                 <div className="w-6 h-6 rounded-full bg-[#22c55e22] border border-[#22c55e44] flex items-center justify-center shrink-0">

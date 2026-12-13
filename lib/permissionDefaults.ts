@@ -25,6 +25,11 @@ export const PERMISSIONS: Record<string, PermRole[]> = {
   // Code Registry
   'registry.view':           ['superuser','administrator','staff'],
   'registry.smart_codes':    ['superuser','administrator','staff'],
+  // Synergy: who appears in the CONSULTANT selector, and who may register a new agent from it
+  'synergy.consultant_eligible': ['superuser','administrator','staff','agent','broker'],
+  'synergy.register_agent':  ['superuser'],
+  // Code Registry > Register tab (generate a Smart Code, add entities and configurations): superuser only unless the matrix grants it
+  'registry.register':       ['superuser'],
   'registry.realtors.view':  ['superuser','administrator','staff'],
   'registry.realtors.write': ['superuser','administrator'],
   'registry.realtors.delete':['superuser','administrator'],

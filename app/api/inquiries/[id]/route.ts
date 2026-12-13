@@ -111,13 +111,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     // Inactive users cannot be assigned as handler or consultant
     if (typeof allowed.staff_email === 'string' && allowed.staff_email) {
-      const { data: hp } = await admin.from('profiles').select('is_active, role').eq('email', allowed.staff_email).maybeSingle();
-      if (hp && !hp.is_active) return NextResponse.json({ error: 'That user is inactive and cannot be assigned' }, { status: 400 });
-      if (hp && !(HANDLER_ROLES as readonly string[]).includes(hp.role)) return NextResponse.json({ error: 'A handler must be an administrator, superuser or staff member' }, { status: 400 });
+      const { data: hp } = await admin.from('profiles').select('is_active, role').ilike('email', allowed.staff_email).maybeSingle();
+      if (!hp) return NextResponse.json({ error: 'That handler is not a registered user' }, { status: 400 });
+      if (!hp.is_active) return NextResponse.json({ error: 'That user is inactive and cannot be assigned' }, { status: 400 });
+      if (!(HANDLER_ROLES as readonly string[]).includes(hp.role)) return NextResponse.json({ error: 'A handler must be an active Administrator or Superuser' }, { status: 400 });
     }
     if (typeof allowed.assigned_agent === 'string' && allowed.assigned_agent) {
-      const { data: ap } = await admin.from('profiles').select('is_active').eq('agent_code', allowed.assigned_agent).maybeSingle();
-      if (ap && !ap.is_active) return NextResponse.json({ error: 'That consultant is inactive and cannot be assigned' }, { status: 400 });
+      const { data: ap } = await admin.from('profiles').select('is_active, role').eq('agent_code', allowed.assigned_agent).maybeSingle();
+      if (!ap) {
+        // No user account: only consultants a superuser registered in the agent registry are allowed
+        const { data: reg } = await admin.from('cr_agents').select('agent_code').eq('agent_code', allowed.assigned_agent).maybeSingle();
+        if (!reg) return NextResponse.json({ error: 'That consultant is not registered' }, { status: 400 });
+      } else if (!ap.is_active) return NextResponse.json({ error: 'That consultant is inactive and cannot be assigned' }, { status: 400 });
+      if (ap && !(await roleHasPermission(ap.role, 'synergy.consultant_eligible'))) return NextResponse.json({ error: 'That user\'s role cannot be assigned as Consultant' }, { status: 400 });
     }
 
     // Capture existing assignment values before update to detect changes
