@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
   const psBannerBuf = fs.readFileSync(path.join(process.cwd(), 'public/brand/propertyscape_banner.jpg'));
 
   const resend = new Resend(process.env.RESEND_API_KEY);
-  await resend.emails.send({
+  const sent = await resend.emails.send({
     from: `Vanguard REOS <${process.env.RESEND_FROM ?? 'noreply@privegroupre.com'}>`,
     to:  target.email as string,
     cc:  caller.email !== target.email ? caller.email : undefined,
@@ -159,5 +159,10 @@ export async function POST(req: NextRequest) {
 </html>`,
   });
 
+  // Resend reports failures in the result instead of throwing, so check it
+  if (sent.error) {
+    console.error('[introduce] email to', target.email, 'failed:', sent.error.message);
+    return NextResponse.json({ error: `Email was not sent: ${sent.error.message}` }, { status: 502 });
+  }
   return NextResponse.json({ ok: true });
 }

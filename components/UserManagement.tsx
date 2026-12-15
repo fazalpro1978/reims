@@ -42,7 +42,7 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(true);
   const [saving,     setSaving    ] = useState<string | null>(null);
   const [introducing, setIntroducing] = useState<string | null>(null);
-  const [introMsg,    setIntroMsg  ] = useState<{ id: string; ok: boolean } | null>(null);
+  const [introMsg,    setIntroMsg  ] = useState<{ id: string; ok: boolean; msg?: string } | null>(null);
   const [error,       setError     ] = useState('');
   const [showAdd,   setShowAdd   ] = useState(false);
   // Deep link from Synergy ("Add User in User Management"): /admin/users?add=1 opens the Add User form
@@ -145,12 +145,13 @@ export default function UserManagement() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ id }),
       });
-      setIntroMsg({ id, ok: res.ok });
+      const j = res.ok ? null : await res.json().catch(() => null);
+      setIntroMsg({ id, ok: res.ok, msg: res.ok ? undefined : (j?.error ?? `Email failed (${res.status})`) });
     } catch {
-      setIntroMsg({ id, ok: false });
+      setIntroMsg({ id, ok: false, msg: 'Network error — email not sent' });
     } finally {
       setIntroducing(null);
-      setTimeout(() => setIntroMsg(null), 4000);
+      setTimeout(() => setIntroMsg(null), 9000);
     }
   }
 
@@ -294,6 +295,7 @@ export default function UserManagement() {
                           <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><rect x="2" y="4" width="16" height="13" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M2 7l8 5 8-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
                         )}
                       </button>}
+                      {introMsg?.id === u.id && !introMsg.ok && <p className="text-[9px] text-[#ef4444] max-w-[150px] mx-auto text-center mt-1 leading-tight">{introMsg.msg}</p>}
                       {canDelete && <button
                         disabled={isSelf}
                         onClick={() => { setDelTarget(u); setDelConfirm(''); setDelErr(''); }}

@@ -134,12 +134,20 @@ function LoginForm() {
     e.preventDefault();
     setForgotErr('');
     setForgotBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim().toLowerCase(), {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
+    // Sent through the app's own mailer (Resend) and checked, rather than Supabase's built-in mailer
+    try {
+      const res = await fetch('/api/auth/forgot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail.trim().toLowerCase() }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) setForgotErr(j.error ?? 'Could not send the reset email. Please try again.');
+      else setForgotSent(true);
+    } catch {
+      setForgotErr('Network error — please try again.');
+    }
     setForgotBusy(false);
-    if (error) setForgotErr(error.message);
-    else setForgotSent(true);
   }
 
   const fieldCls = 'w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-lg px-3.5 py-2.5 text-sm text-[#e0e0e0] placeholder-[#333] outline-none focus:border-[#c9a84c] focus:ring-1 focus:ring-[#c9a84c]/20 transition-colors';
