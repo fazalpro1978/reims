@@ -16,7 +16,7 @@ type VettedRecord = {
 };
 
 type PullResult = { records: VettedRecord[]; count: number };
-type ApplyResult = { inserted: number; updated: number; acknowledged: number; errors: string[] };
+type ApplyResult = { inserted: number; updated: number; acknowledged: number; errors: string[]; warnings?: string[] };
 type EditingCell = { id: string; field: string; value: string; originalValue?: unknown };
 type OverwriteWarning = { id: string; field: string; originalValue: unknown };
 
@@ -853,6 +853,13 @@ export default function IngestQueue({ onMenuClick }: { onMenuClick?: () => void 
                     </div>
                   ))}
                 </div>
+                {(result.warnings ?? []).length > 0 && (
+                  <div className="mt-3 space-y-1">
+                    {(result.warnings ?? []).map((w, i) => (
+                      <p key={i} className="text-[11px] text-amber-400">{w}</p>
+                    ))}
+                  </div>
+                )}
                 {result.errors.length > 0 && (
                   <div className="mt-3 space-y-1">
                     {result.errors.map((e, i) => (

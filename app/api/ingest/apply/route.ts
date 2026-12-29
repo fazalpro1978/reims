@@ -118,6 +118,15 @@ function normaliseEnums(row: Record<string, unknown>): Record<string, unknown> {
     if (Number.isFinite(n) && n > 0 && n <= 12) out.month_free_days = Math.round(n * 30);
   }
 
+  // water_electricity is Included / Excluded. Normalise what the source gave; an unrecognised or empty value is dropped here
+  // (new units get the default at insert time, existing units keep what they already have).
+  if ('water_electricity' in out) {
+    const v = String(out.water_electricity ?? '').trim().toLowerCase();
+    if (['included', 'include', 'yes', 'true', 'y'].includes(v)) out.water_electricity = 'Included';
+    else if (['excluded', 'exclude', 'no', 'false', 'n'].includes(v)) out.water_electricity = 'Excluded';
+    else delete out.water_electricity;
+  }
+
   // Coerce present numeric values (guards against freeform text)
   for (const col of NUMERIC_COLUMNS) {
     if (col in out) out[col] = coerceNumeric(out[col]);
@@ -348,6 +357,17 @@ export async function POST(req: NextRequest) {
       toInsert.push(...stillNew);
     }
 
+    // water_electricity is NOT NULL. A bulk insert sends the union of every row's keys, so one row that has the value makes
+    // every row without it arrive as NULL and the whole batch is rejected. New units without a value get 'Excluded' (the
+    // same default the unit editor shows) and are listed in the result so someone can confirm the real value.
+    const waterDefaulted: string[] = [];
+    for (const r of [...toInsert, ...toReplace.map(x => x.data)]) {
+      if (!r.water_electricity) {
+        r.water_electricity = 'Excluded';
+        waterDefaulted.push(String(r.unit_code ?? `${r.property ?? '?'} / ${r.unit_no ?? '?'}`));
+      }
+    }
+
     let inserted = 0;
     let updated = 0;
     const errors: string[] = [];
@@ -552,7 +572,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ inserted, updated, acknowledged, errors });
+    const warnings: string[] = [];
+    if (waterDefaulted.length) {
+      warnings.push(`${waterDefaulted.length} new unit${waterDefaulted.length > 1 ? 's' : ''} had no Water & Electricity value and ${waterDefaulted.length > 1 ? 'were' : 'was'} set to Excluded — please confirm: ${waterDefaulted.slice(0, 12).join(', ')}${waterDefaulted.length > 12 ? ` +${waterDefaulted.length - 12} more` : ''}`);
+    }
+    return NextResponse.json({ inserted, updated, acknowledged, errors, warnings });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Apply failed' }, { status: 500 });
   }
