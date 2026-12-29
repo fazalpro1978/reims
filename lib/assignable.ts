@@ -47,8 +47,13 @@ export async function loadConsultants(admin: SupabaseClient<any, any, any>): Pro
         if (!code) { const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'; for (let i = 0; i < 300 && !code; i++) { const c = L[Math.floor(Math.random() * 26)] + L[Math.floor(Math.random() * 26)]; if (!used.has(c)) code = c; } }
         if (code) {
           used.add(code);
-          await admin.from('profiles').update({ agent_code: code }).eq('id', p.id);
-          if (!existing) await admin.from('cr_agents').insert({ agent_code: code, full_name: name, email: p.email.toLowerCase() });
+          // profiles.agent_code has a foreign key to cr_agents, so the registry row must exist before the profile points at it
+          if (!existing) {
+            const ins = await admin.from('cr_agents').insert({ agent_code: code, full_name: name, email: p.email.toLowerCase() });
+            if (ins.error) throw new Error(ins.error.message);
+          }
+          const upd = await admin.from('profiles').update({ agent_code: code }).eq('id', p.id);
+          if (upd.error) throw new Error(upd.error.message);
         }
       } catch { code = null; }
     }
