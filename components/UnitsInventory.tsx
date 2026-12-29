@@ -382,11 +382,23 @@ export default function UnitsInventory({
   useEffect(() => {
     async function fetchUnits() {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('units')
-        .select('*, unit_operational(maintenance_notes, access_lockbox, focal_point_name, focal_point_phone), master_code, smart_code')
-        .order('unit_code');
-      if (error) { setDbError(error.message); setLoading(false); return; }
+      // The database returns at most 1,000 rows per request, so load in pages until a short page comes back.
+      // Ordering by unit_code alone is not stable (many units have no code and tie), which could repeat or skip rows
+      // between pages — so id is the tie-breaker, and rows are de-duplicated by id when merged.
+      const PAGE = 1000;
+      const byId = new Map<string, Record<string, unknown>>();
+      for (let from = 0; ; from += PAGE) {
+        const { data: page, error: pageErr } = await supabase
+          .from('units')
+          .select('*, unit_operational(maintenance_notes, access_lockbox, focal_point_name, focal_point_phone), master_code, smart_code')
+          .order('unit_code')
+          .order('id')
+          .range(from, from + PAGE - 1);
+        if (pageErr) { setDbError(pageErr.message); setLoading(false); return; }
+        for (const r of (page ?? []) as Record<string, unknown>[]) byId.set(String(r.id), r);
+        if (!page || page.length < PAGE) break;
+      }
+      const data = Array.from(byId.values());
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const mapped: UnitListing[] = ((data ?? []) as any[]).map((row) => ({
         id:                  row.unit_code,
