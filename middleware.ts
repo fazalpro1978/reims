@@ -6,6 +6,7 @@ const hits = new Map<string, { count: number; resetAt: number }>();
 
 const LIMITS: { pattern: RegExp; max: number; windowMs: number }[] = [
   { pattern: /^\/api\/auth/,          max: 10,  windowMs: 60_000 },  // login
+  { pattern: /^\/api\/helpdesk/,         max: 6,   windowMs: 60_000 },  // helpdesk (public)
   { pattern: /^\/api\/ai-extract/,    max: 10,  windowMs: 60_000 },  // AI extract
   { pattern: /^\/api\/upload/,        max: 20,  windowMs: 60_000 },  // upload
   { pattern: /^\/api\//,              max: 120, windowMs: 60_000 },  // all other API

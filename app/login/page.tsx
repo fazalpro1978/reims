@@ -4,6 +4,7 @@ import { useState, useEffect, FormEvent, Suspense } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getPrefs } from '@/lib/userPrefs';
+import HelpdeskWidget from '../../components/HelpdeskWidget';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -171,7 +172,10 @@ function LoginForm() {
           <p className="text-[#c9a84c] text-[9px] font-bold uppercase tracking-[0.28em] mb-1">
             Privé Group Real Estate
           </p>
-          <h1 className="text-[#e8e8e8] text-xl font-bold tracking-tight">Vanguard REOS</h1>
+          <div className="flex items-center justify-center gap-3">
+            <h1 className="text-[#e8e8e8] text-xl font-bold tracking-tight">Vanguard REOS</h1>
+            <HelpdeskWidget />
+          </div>
           <p className="text-[#555] text-xs mt-1">
             {mode === 'login' ? 'Sign in to your account' : 'Request system access'}
           </p>

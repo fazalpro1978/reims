@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import { createHash } from 'crypto';
+import { sanitizeHelpdeskText, sanitizeRoute } from '@/lib/helpdeskSanitize';
+import { matchRunbook } from '@/lib/helpdeskRunbook';
+import { sendMail, esc } from '@/lib/inquiryNotify';
+
+export const dynamic = 'force-dynamic';
+
+const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+
+const HOURLY_CAP = 30;            // all tickets, all visitors: keeps a flood from becoming a mail storm
+const DEDUPE_MINUTES = 10;        // the same sanitised text inside this window returns the existing ticket
+
+/** Admin and Superuser recipients: HELPDESK_RECIPIENTS (comma list) if set, otherwise every active administrator and superuser. */
+async function recipients(): Promise<string[]> {
+  const fromEnv = (process.env.HELPDESK_RECIPIENTS ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  if (fromEnv.length) return fromEnv;
+  const { data } = await admin.from('profiles').select('email').in('role', ['superuser', 'administrator']).eq('is_active', true);
+  return Array.from(new Set((data ?? []).map((p: { email: string }) => p.email).filter(Boolean)));
+}
+
+/**
+ * POST /api/helpdesk/ticket { errorText, route? }
+ * Public (the login page has no session). Creates a ticket from sanitised text and emails Admins/Superusers via Resend.
+ * Never executes anything from the pasted text; it is stored and displayed as plain text only.
+ */
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => ({})) as { errorText?: unknown; route?: unknown; contact?: unknown };
+  if (typeof body.errorText !== 'string' || body.errorText.trim().length < 10) {
+    return NextResponse.json({ error: 'Paste the error text (at least 10 characters).' }, { status: 400 });
+  }
+  const text = sanitizeHelpdeskText(body.errorText.slice(0, 8000));
+  if (text.length < 5) return NextResponse.json({ error: 'Nothing usable was left after removing sensitive details.' }, { status: 400 });
+  const route = sanitizeRoute(body.route);
+  const ua = (req.headers.get('user-agent') ?? '').replace(/[\u0000-\u001F]/g, '').slice(0, 200);
+  const suggestions = matchRunbook(text);
+  // Optional contact the reporter chose to give so an admin can reply. Kept out of the error text and the dedupe hash; plain text only.
+  const contact = typeof body.contact === 'string' ? body.contact.replace(/[\u0000-\u001F<>]/g, ' ').trim().slice(0, 120) : '';
+
+  // Non-secret session metadata. A valid bearer token (if one is sent) only contributes the role, never the identity.
+  const meta: Record<string, unknown> = { source: route === '/login' ? 'login-widget' : 'widget', authenticated: false };
+  const token = req.headers.get('authorization')?.replace('Bearer ', '');
+  if (token) {
+    const { data: { user } } = await admin.auth.getUser(token);
+    if (user) {
+      const { data: p } = await admin.from('profiles').select('role').eq('id', user.id).maybeSingle();
+      meta.authenticated = true; meta.role = p?.role ?? null;
+    }
+  }
+
+  const hash = createHash('sha256').update(text).digest('hex');
+  const since = new Date(Date.now() - DEDUPE_MINUTES * 60_000).toISOString();
+  const { data: dup } = await admin.from('helpdesk_tickets').select('ticket_no').eq('text_hash', hash).gte('created_at', since).limit(1).maybeSingle();
+  if (dup?.ticket_no) return NextResponse.json({ ticketNo: dup.ticket_no, duplicate: true, emailed: 0, suggestions });
+
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  const { count } = await admin.from('helpdesk_tickets').select('id', { count: 'exact', head: true }).gte('created_at', hourAgo);
+  if ((count ?? 0) >= HOURLY_CAP) {
+    return NextResponse.json({ error: 'Too many tickets right now. Please try again in a little while, or contact your administrator.' }, { status: 429 });
+  }
+
+  const { data: ticket, error } = await admin.from('helpdesk_tickets')
+    .insert({ error_text: text, text_hash: hash, route, reporter_contact: contact || null, user_agent: ua || null, session_meta: meta })
+    .select('id, ticket_no, created_at').single();
+  if (error || !ticket) {
+    console.error('[helpdesk] ticket insert failed:', error?.message);
+    const notSetUp = /relation .*helpdesk_tickets|does not exist|schema cache/i.test(error?.message ?? '');
+    return NextResponse.json({ error: notSetUp ? 'Helpdesk is not set up yet. Please contact your administrator.' : 'Could not create the ticket. Please try again.' }, { status: notSetUp ? 503 : 500 });
+  }
+
+  // Email Admins and Superusers. Failures are counted and reported, never swallowed; the ticket exists either way.
+  const to = await recipients();
+  let sent = 0;
+  const subject = `[REIMS Helpdesk] ${ticket.ticket_no}${route ? ` · ${route}` : ''}`;
+  const html = `
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;color:#222;">
+  <p style="font-size:15px;margin:0 0 4px;"><b>${esc(ticket.ticket_no)}</b> — new Helpdesk ticket</p>
+  <p style="font-size:12px;color:#777;margin:0 0 14px;">${esc(new Date(ticket.created_at).toUTCString())} · route ${esc(route ?? 'unknown')} · ${meta.authenticated ? `signed in (${esc(String(meta.role ?? 'unknown role'))})` : 'not signed in'}</p>
+  <pre style="white-space:pre-wrap;word-break:break-word;background:#f6f4ee;border:1px solid #e5e0d0;border-radius:8px;padding:12px;font-size:12px;">${esc(text)}</pre>
+  ${suggestions.length ? `<p style="font-size:12px;color:#555;"><b>Known fixes matched:</b> ${suggestions.map(s => esc(s.title)).join('; ')}</p>` : ''}
+  <p style="font-size:12px;color:#222;margin:0 0 8px;"><b>Reporter contact:</b> ${contact ? esc(contact) : 'not given'}</p>
+  <p style="font-size:11px;color:#999;">Browser: ${esc(ua || 'unknown')}<br/>Sensitive details were removed automatically. Reply to the reporter quoting ${esc(ticket.ticket_no)}.</p>
+</div>`;
+  for (const addr of to) {
+    const r = await sendMail(addr, subject, html);
+    if (r.ok) sent++; else console.error('[helpdesk] email to a recipient failed:', r.reason);
+  }
+  await admin.from('helpdesk_tickets').update({ emailed_to: sent }).eq('id', ticket.id);
+
+  return NextResponse.json({ ticketNo: ticket.ticket_no, duplicate: false, emailed: sent, emailFailed: to.length - sent, suggestions }, { status: 201 });
+}
