@@ -28,3 +28,6 @@ CREATE INDEX IF NOT EXISTS helpdesk_tickets_created_idx ON public.helpdesk_ticke
 CREATE INDEX IF NOT EXISTS helpdesk_tickets_hash_idx    ON public.helpdesk_tickets (text_hash, created_at DESC);
 
 ALTER TABLE public.helpdesk_tickets ENABLE ROW LEVEL SECURITY;
+
+-- This project does not auto-grant new tables to service_role; without this the server gets "permission denied".
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.helpdesk_tickets TO service_role;

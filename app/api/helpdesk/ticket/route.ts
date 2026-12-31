@@ -36,7 +36,8 @@ export async function POST(req: NextRequest) {
   const ua = (req.headers.get('user-agent') ?? '').replace(/[\u0000-\u001F]/g, '').slice(0, 200);
   const suggestions = matchRunbook(text);
   // Optional contact the reporter chose to give so an admin can reply. Kept out of the error text and the dedupe hash; plain text only.
-  const contact = typeof body.contact === 'string' ? body.contact.replace(/[\u0000-\u001F<>]/g, ' ').trim().slice(0, 120) : '';
+  let contact = typeof body.contact === 'string' ? body.contact.replace(/[\u0000-\u001F<>]/g, ' ').trim().slice(0, 120) : '';
+  let contactDefaulted = false;
 
   // Non-secret session metadata. A valid bearer token (if one is sent) only contributes the role, never the identity.
   const meta: Record<string, unknown> = { source: route === '/login' ? 'login-widget' : 'widget', authenticated: false };
@@ -46,6 +47,8 @@ export async function POST(req: NextRequest) {
     if (user) {
       const { data: p } = await admin.from('profiles').select('role').eq('id', user.id).maybeSingle();
       meta.authenticated = true; meta.role = p?.role ?? null;
+      // No contact typed: default to the signed-in user's own account email so an admin can reply.
+      if (!contact && user.email) { contact = user.email; contactDefaulted = true; }
     }
   }
 
@@ -79,7 +82,7 @@ export async function POST(req: NextRequest) {
   <p style="font-size:12px;color:#777;margin:0 0 14px;">${esc(new Date(ticket.created_at).toUTCString())} · route ${esc(route ?? 'unknown')} · ${meta.authenticated ? `signed in (${esc(String(meta.role ?? 'unknown role'))})` : 'not signed in'}</p>
   <pre style="white-space:pre-wrap;word-break:break-word;background:#f6f4ee;border:1px solid #e5e0d0;border-radius:8px;padding:12px;font-size:12px;">${esc(text)}</pre>
   ${suggestions.length ? `<p style="font-size:12px;color:#555;"><b>Known fixes matched:</b> ${suggestions.map(s => esc(s.title)).join('; ')}</p>` : ''}
-  <p style="font-size:12px;color:#222;margin:0 0 8px;"><b>Reporter contact:</b> ${contact ? esc(contact) : 'not given'}</p>
+  <p style="font-size:12px;color:#222;margin:0 0 8px;"><b>Reporter contact:</b> ${contact ? esc(contact) : 'not given'}${contactDefaulted ? ' (signed-in account)' : ''}</p>
   <p style="font-size:11px;color:#999;">Browser: ${esc(ua || 'unknown')}<br/>Sensitive details were removed automatically. Reply to the reporter quoting ${esc(ticket.ticket_no)}.</p>
 </div>`;
   for (const addr of to) {

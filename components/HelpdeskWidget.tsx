@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { sanitizeHelpdeskText } from '../lib/helpdeskSanitize';
+import { authedFetch } from '../lib/authedFetch';
 
 interface Suggestion { id: string; title: string; steps: string[] }
 type Result = { ticketNo: string; duplicate: boolean; emailed: number; emailFailed?: number; suggestions: Suggestion[] };
@@ -34,7 +35,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   function close() { setOpen(false); setText(''); setContact(''); setError(''); setResult(null); setHints(null); }
 
   async function post(path: string, payload: object) {
-    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const res = await authedFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const j = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, j };
   }
@@ -110,7 +111,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
                 <p className="text-[10px] leading-relaxed text-[#555]">
                   Plain text only. Passwords, tokens, email addresses and phone numbers are removed automatically before anything is sent. Do not paste anything secret on purpose.
                 </p>
-                <input value={contact} onChange={e => setContact(e.target.value.slice(0, 120))} placeholder="Your email or phone (optional, so an administrator can reply)"
+                <input value={contact} onChange={e => setContact(e.target.value.slice(0, 120))} placeholder="Your email or phone (optional; defaults to your sign-in email if left blank)"
                   className="w-full rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-xs text-[#e0e0e0] placeholder-[#444] outline-none focus:border-[#c9a84c]" />
                 {text.trim().length >= 10 && (
                   <details className="rounded-lg border border-[#1e1e1e] bg-[#0a0a0a] px-3 py-2">
