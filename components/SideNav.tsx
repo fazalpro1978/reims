@@ -253,7 +253,7 @@ const NAV_SECTIONS = [
 
 const BOTTOM_ITEMS = [
   { id: 'settings', label: 'Settings',      href: '/settings', icon: 'settings', soon: false },
-  { id: 'help',     label: 'Help & Support', href: '/help',     icon: 'help',     soon: true },
+  { id: 'help',     label: 'Help & Support', href: '/help',     icon: 'help',     soon: false },
 ];
 
 // IDs of nav items that have quick-add functionality
@@ -570,6 +570,16 @@ export default function SideNav({ open, onClose }: SideNavProps) {
     const accentCol  = isRealtor ? '#fbbf24' : '#34d399';
 
     const baseClass = 'flex items-center gap-3 rounded-lg text-sm font-medium transition-colors group';
+
+    if (item.id === 'help') {
+      return (
+        <button type="button" onClick={() => { onClose(); window.dispatchEvent(new Event('open-exhub')); }}
+          className={`${baseClass} w-full px-3 py-2.5 text-left text-[#aaaaaa] hover:text-[#e0e0e0] hover:bg-[#1e1e1e]`}>
+          <span style={{ color: NAV_ICON_COLOR[item.icon] ?? '#888888' }}>{ICON_MAP[item.icon]}</span>
+          <span className="flex-1 truncate">{item.label}</span>
+        </button>
+      );
+    }
 
     if (item.soon) {
       return (

@@ -1,5 +1,6 @@
 'use client';
 
+import HelpdeskWidget from './HelpdeskWidget';
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -238,6 +239,7 @@ export default function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
           <p className="text-[#888888] text-[11px] leading-tight hidden sm:block tracking-wide select-none">
             Vanguard REOS
           </p>
+          <HelpdeskWidget variant="icon" />
         </div>
 
         <div className="flex items-center gap-2">

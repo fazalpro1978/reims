@@ -2,6 +2,7 @@
 import { createContext, useContext, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import SideNav from './SideNav';
+import HelpdeskWidget from './HelpdeskWidget';
 import { useAuth } from '../contexts/AuthContext';
 
 // ── Nav context ───────────────────────────────────────────────────────────────
@@ -38,6 +39,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <NavContext.Provider value={{ openNav: () => setNavOpen(true) }}>
       <SideNav open={navOpen} onClose={() => setNavOpen(false)} />
+      <HelpdeskWidget variant="host" />
 
       {/* Floating hamburger FAB — mobile only */}
       <button

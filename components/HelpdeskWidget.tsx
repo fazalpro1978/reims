@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sanitizeHelpdeskText } from '../lib/helpdeskSanitize';
 
 interface Suggestion { id: string; title: string; steps: string[] }
@@ -10,7 +10,7 @@ type Result = { ticketNo: string; duplicate: boolean; emailed: number; emailFail
  * EX Hub / Helpdesk: paste an error, see exactly what will be sent (secrets and personal details already removed),
  * optionally check known fixes (read-only), then create a ticket. Plain text only; nothing pasted is ever executed.
  */
-export default function HelpdeskWidget() {
+export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' | 'icon' | 'host' }) {
   const [open, setOpen]       = useState(false);
   const [text, setText]       = useState('');
   const [contact, setContact] = useState('');
@@ -18,6 +18,15 @@ export default function HelpdeskWidget() {
   const [error, setError]     = useState('');
   const [result, setResult]   = useState<Result | null>(null);
   const [hints, setHints]     = useState<Suggestion[] | null>(null);
+
+  // 'host' (mounted once in AppShell) owns the modal for signed-in pages; the title-bar icon and the sidebar's
+  // "Help & Support" item just fire this window event.
+  useEffect(() => {
+    if (variant !== 'host') return;
+    const h = () => setOpen(true);
+    window.addEventListener('open-exhub', h);
+    return () => window.removeEventListener('open-exhub', h);
+  }, [variant]);
 
   const preview = useMemo(() => sanitizeHelpdeskText(text), [text]);
   const route   = typeof window !== 'undefined' ? window.location.pathname : '/login';
@@ -52,10 +61,19 @@ export default function HelpdeskWidget() {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title="EX Hub — Helpdesk: report a problem"
-        className="inline-flex items-center gap-1.5 rounded-md border border-[#c9a84c40] bg-[#c9a84c12] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#c9a84c] hover:bg-[#c9a84c22] transition-colors">
-        EX Hub
-      </button>
+      {variant === 'host' ? null : variant === 'icon' ? (
+        <button type="button" onClick={() => window.dispatchEvent(new Event('open-exhub'))} title="EX Hub — Help & Support: report a problem" aria-label="Help & Support"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#86efac] hover:bg-[#1e1e1e] transition-colors">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+            <circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3M12 17h.01" />
+          </svg>
+        </button>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)} title="EX Hub — Helpdesk: report a problem"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#c9a84c40] bg-[#c9a84c12] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#c9a84c] hover:bg-[#c9a84c22] transition-colors">
+          EX Hub
+        </button>
+      )}
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.75)' }}
