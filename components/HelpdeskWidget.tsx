@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sanitizeHelpdeskText } from '../lib/helpdeskSanitize';
 import { authedFetch } from '../lib/authedFetch';
+import { FAQ_GROUPS } from '../lib/helpdeskFaq';
+import type { FaqEntry } from '../lib/helpdeskFaq';
 
 interface Suggestion { id: string; title: string; steps: string[] }
 type Result = { ticketNo: string; duplicate: boolean; emailed: number; emailFailed?: number; suggestions: Suggestion[] };
@@ -19,6 +21,11 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   const [error, setError]     = useState('');
   const [result, setResult]   = useState<Result | null>(null);
   const [hints, setHints]     = useState<Suggestion[] | null>(null);
+  const [view, setView]       = useState<'form' | 'faq'>('form');
+  const [faq, setFaq]         = useState<FaqEntry[] | null>(null);
+  const [faqErr, setFaqErr]   = useState('');
+  const [q, setQ]             = useState('');
+  const [openId, setOpenId]   = useState<string | null>(null);
 
   // 'host' (mounted once in AppShell) owns the modal for signed-in pages; the title-bar icon and the sidebar's
   // "Help & Support" item just fire this window event.
@@ -32,7 +39,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   const preview = useMemo(() => sanitizeHelpdeskText(text), [text]);
   const route   = typeof window !== 'undefined' ? window.location.pathname : '/login';
 
-  function close() { setOpen(false); setText(''); setContact(''); setError(''); setResult(null); setHints(null); }
+  function close() { setOpen(false); setView('form'); setQ(''); setOpenId(null); setText(''); setContact(''); setError(''); setResult(null); setHints(null); }
 
   async function post(path: string, payload: object) {
     const res = await authedFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -49,6 +56,23 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
     } catch { setError('Network error — try again.'); }
     setBusy(null);
   }
+
+  // FAQ is for signed-in users only (the host instance in AppShell), never on /login.
+  async function showFaq() {
+    setView('faq'); setFaqErr('');
+    if (faq) return;
+    const res = await authedFetch('/api/helpdesk/faq');
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(j.entries)) setFaq(j.entries as FaqEntry[]);
+    else setFaqErr(j.error ?? 'Could not load the FAQ.');
+  }
+
+  const shown = useMemo(() => {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return (faq ?? []).filter(e => terms.every(t => `${e.q} ${e.a.join(' ')} ${e.kw ?? ''} ${e.group}`.toLowerCase().includes(t)));
+  }, [faq, q]);
+
+  function reportFrom(e: FaqEntry) { setText(`${e.q} — `); setView('form'); }
 
   async function createTicket() {
     setBusy('ticket'); setError('');
@@ -85,8 +109,49 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
                 <p className="text-sm font-semibold text-[#e0e0e0]">EX Hub · Helpdesk</p>
                 <p className="mt-0.5 text-[11px] text-[#666]">Paste the error you see. An administrator is emailed with a ticket number.</p>
               </div>
-              <button onClick={close} className="text-[#555] hover:text-[#ccc] text-lg leading-none" aria-label="Close">×</button>
+              <div className="flex items-center gap-3">
+                {variant === 'host' && (
+                  <button onClick={() => (view === 'faq' ? setView('form') : showFaq())}
+                    className="text-sm font-bold text-[#38bdf8] hover:text-[#7dd3fc]">{view === 'faq' ? 'Report' : 'FAQ'}</button>
+                )}
+                <button onClick={close} className="text-[#555] hover:text-[#ccc] text-lg leading-none" aria-label="Close">×</button>
+              </div>
             </div>
+
+            {view === 'faq' && variant === 'host' ? (
+              <div className="mt-4 space-y-3">
+                <input value={q} onChange={e => setQ(e.target.value.slice(0, 100))} placeholder="Search the FAQ…" autoFocus
+                  className="w-full rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-xs text-[#e0e0e0] placeholder-[#444] outline-none focus:border-[#c9a84c]" />
+                {faqErr && <p className="text-[11px] text-[#ef4444]">{faqErr}</p>}
+                {!faq && !faqErr && <p className="text-[11px] text-[#666]">Loading…</p>}
+                {faq && shown.length === 0 && <p className="text-[11px] text-[#666]">No matching answer. Use Report to create a ticket.</p>}
+                {FAQ_GROUPS.map(g => {
+                  const items = shown.filter(e => e.group === g);
+                  if (!items.length) return null;
+                  return (
+                    <div key={g}>
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#c9a84c]">{g}</p>
+                      <div className="space-y-1">
+                        {items.map(e => (
+                          <div key={e.id} className="rounded-lg border border-[#1e1e1e] bg-[#0a0a0a]">
+                            <button onClick={() => setOpenId(openId === e.id ? null : e.id)} className="flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs text-[#e0e0e0]">
+                              <span>{e.q}</span><span className="text-[#666]">{openId === e.id ? '−' : '+'}</span>
+                            </button>
+                            {openId === e.id && (
+                              <div className="border-t border-[#1e1e1e] px-3 py-2">
+                                <ul className="list-disc space-y-1 pl-4 text-[11px] text-[#aaa]">{e.a.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                                {e.admin && <p className="mt-2 rounded bg-[#c9a84c12] px-2 py-1 text-[11px] text-[#c9a84c]"><b>Admin note:</b> {e.admin}</p>}
+                                <button onClick={() => reportFrom(e)} className="mt-2 text-[11px] font-semibold text-[#38bdf8] hover:text-[#7dd3fc]">Create Ticket from this error →</button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (<>
 
             {result ? (
               <div className="mt-4 space-y-3">
@@ -133,6 +198,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
                 </div>
               </div>
             )}
+            </>)}
           </div>
         </div>
       )}
