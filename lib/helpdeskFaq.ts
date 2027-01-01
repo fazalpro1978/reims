@@ -22,6 +22,9 @@ export const FAQ_GROUPS = [
   'AXIOM import and queue',
   'Inventory and codes',
   'Properties',
+  'Reports and sharing',
+  'EX Hub',
+  'General',
 ] as const;
 
 export const FAQ: FaqEntry[] = [
@@ -120,4 +123,92 @@ export const FAQ: FaqEntry[] = [
     a: ['Syncing from Property Finder is switched off for now.', 'Add or update listings from the Properties page directly.'] },
   { id: 'pr-add', group: 'Properties', q: 'Where do I add a new listing?',
     a: ['Use "+ Add Listing" on the Properties page. It opens AXIOM sign-in.'] },
+
+  // ── Inventory (more) ────────────────────────────────────────────────────
+  { id: 'iv-status', group: 'Inventory and codes', q: "What do the unit statuses mean?",
+    a: ["Available: ready to be offered. Leased: currently let. Reserved: held for a client. Maintenance: not available until work is finished.", "Click a summary card at the top of Units Inventory to see only units with that status."] },
+  { id: 'iv-cards', group: 'Inventory and codes', q: "The summary cards do not match my list",
+    a: ["If filters or the search box are in use, the list can show fewer units than the cards.", "Clear the filters and search, then check that the 'Showing N of N' line equals the total. Reload with Ctrl+Shift+R if it still differs."] },
+  { id: 'iv-edit', group: 'Inventory and codes', q: "I cannot edit a unit",
+    a: ["Editing depends on your role. If the three-dot menu at the end of the row does not offer an edit action, your role does not include it.", "Ask an administrator if you need it."] },
+  { id: 'iv-save', group: 'Inventory and codes', q: "My edit to a unit did not seem to save",
+    a: ["Look for a message on screen after saving. Reload the page and open the unit again to see whether the change is there.", "If it is not, raise a ticket with the property name and unit number."] },
+  { id: 'iv-export', group: 'Inventory and codes', q: "The export file is empty or has fewer units than I expected",
+    a: ["An export uses the units currently shown, so clear the filters first if you want everything.", "Check the 'Showing N of N' line before exporting."] },
+  { id: 'iv-nosmart', group: 'Inventory and codes', q: "A unit has no Smart Code",
+    a: ["Some older units may not have one yet. Do not type a code by hand.", "Ask an administrator, who can generate missing Smart Codes."], kw: 'blank empty pending' },
+  { id: 'iv-hidden', group: 'Inventory and codes', q: "I cannot see the rent or remarks on a unit",
+    a: ["Some details, such as rent and internal remarks, are shown only to certain roles.", "Ask an administrator if you need access."] },
+  { id: 'iv-wrong', group: 'Inventory and codes', q: "A unit shows wrong information",
+    a: ["Note the property, unit number and what is wrong.", "If your role can edit units, correct it in Units Inventory. Otherwise raise a ticket. Do not import the unit again to fix it."] },
+
+  // ── Synergy (more) ──────────────────────────────────────────────────────
+  { id: 'sy-tiers', group: 'Synergy and notifications', q: "What do T1, T2 and T3 mean?",
+    a: ["They show how well a unit fits the inquiry: T1 is strong (the budget fits exactly), T2 is partial and T3 is weak.", "Start with T1 and work down."], kw: 'tier match ranking' },
+  { id: 'sy-nomatch', group: 'Synergy and notifications', q: "An inquiry shows no matches",
+    a: ["Check the inquiry details: budget, property type and location should be filled in and realistic.", "Widen the budget or the area, then run the match again."] },
+  { id: 'sy-rerun', group: 'Synergy and notifications', q: "How do I run matching again?",
+    a: ["Open the inquiry and re-run the match if your role includes it.", "Re-run it after you change the budget or the client's requirements."] },
+  { id: 'sy-mention', group: 'Synergy and notifications', q: "How do I @mention a colleague?",
+    a: ["In the discussion thread, type @ and choose the person from the list. Only a person chosen from the list is notified.", "Use mentions only for people who need to act."] },
+  { id: 'sy-status', group: 'Synergy and notifications', q: "What do the inquiry statuses mean?",
+    a: ["New, Contacted, Viewing and Negotiating follow the work in order.", "Won, Lost, Cancelled and Closed are outcomes."] },
+  { id: 'sy-visible', group: 'Synergy and notifications', q: "I cannot see an inquiry",
+    a: ["Your role may limit you to inquiries you created or are assigned to. Administrators and superusers can open all of them.", "Ask the owner or an administrator to assign you."] },
+
+  // ── Properties (more) ───────────────────────────────────────────────────
+  { id: 'pr-status', group: 'Properties', q: "What is the difference between Active and Inactive?",
+    a: ["Active listings are being marketed and need a valid listing link. Inactive listings stay on record but are not being marketed.", "There are no other statuses."] },
+  { id: 'pr-demand', group: 'Properties', q: "I do not see the Demand & Readiness tab",
+    a: ["That tab appears only when your role includes it.", "Ask an administrator if you need it."] },
+  { id: 'pr-link', group: 'Properties', q: "My listing link is rejected",
+    a: ["Paste the full address of the listing page from Property Finder, Qatar Living or the other site.", "Open the link in your browser first to check that it works, then try again."] },
+
+  // ── Reports and sharing ─────────────────────────────────────────────────
+  { id: 'rp-generate', group: 'Reports and sharing', q: "The PDF report will not generate or download",
+    a: ["Reports are available to some roles only. If the option is missing, ask an administrator.", "Allow downloads for the site in your browser and try again. If it still fails, raise a ticket with the page you were on."] },
+  { id: 'rp-internal', group: 'Reports and sharing', q: "Internal or public report: which one should I send?",
+    a: ["Internal versions are for colleagues only and may include details that clients must not see.", "Use the public version for anyone outside the company."] },
+  { id: 'rp-link', group: 'Reports and sharing', q: "A shared link does not open for the recipient",
+    a: ["Ask them to check that the whole address was copied, and to try another browser.", "If it still fails, share it again from the same place and raise a ticket if needed."] },
+  { id: 'rp-safe', group: 'Reports and sharing', q: "What is safe to share outside the company?",
+    a: ["Share only the public version of a report.", "Never send screenshots or exports that show rent breakdowns, remarks, client details, codes or internal notes."] },
+
+  // ── AXIOM (more) ────────────────────────────────────────────────────────
+  { id: 'ax-prep', group: 'AXIOM import and queue', q: "How should my file look before I upload it?",
+    a: ["Keep one row per unit, with the property name and unit number filled in.", "Enter rent as a single figure; ranges are left blank for you to complete. Hidden sheets are never read."] },
+  { id: 'ax-wait', group: 'AXIOM import and queue', q: "My run is still waiting in the queue",
+    a: ["Runs wait in the Axiom Queue until an administrator imports them.", "If it has waited a long time, ask an administrator. If it is marked STALE, a newer upload exists."] },
+  { id: 'ax-rejected', group: 'AXIOM import and queue', q: "My upload was rejected",
+    a: ["Read the message shown. It usually names what is missing, most often a required field.", "Correct it on the Validation step and send again. See 'Which fields are mandatory'."] },
+  { id: 'ax-fixtbc', group: 'AXIOM import and queue', q: "How do I replace TBC units properly?",
+    a: ["Before importing, replace each TBC number with the real unit number and confirm rent and furnishing.", "If they were already imported, correct those units in Units Inventory."] },
+
+  // ── EX Hub ──────────────────────────────────────────────────────────────
+  { id: 'ex-shot', group: 'EX Hub', q: "My screenshot was not accepted",
+    a: ["You can attach up to 3 screenshots as pictures. Large images are shrunk automatically, but a file that is not a picture is refused.", "Crop to the error, then paste (Ctrl+V) or attach it again."] },
+  { id: 'ex-confirm', group: 'EX Hub', q: "I did not get a ticket confirmation",
+    a: ["A ticket number appears on screen as soon as the ticket is created. If you saw one, the ticket exists even if no email reached you.", "If you did not, try again. Sending the same text twice within 10 minutes returns your existing ticket."] },
+  { id: 'ex-good', group: 'EX Hub', q: "What makes a good ticket?",
+    a: ["Say what you were doing, what you expected and what happened, and paste the exact message.", "Add the property name and unit number if relevant, and a cropped screenshot."] },
+  { id: 'ex-dont', group: 'EX Hub', q: "What should I not put in a ticket?",
+    a: ["Never include passwords, reset links, keys, codes or personal details of clients.", "Some details are removed automatically, but screenshots cannot be cleaned, so crop them."] },
+  { id: 'ex-reply', group: 'EX Hub', q: "Who answers my ticket?",
+    a: ["Administrators and superusers are emailed with your ticket number and reply to your contact address, which is your sign-in email if you left it blank.", "Quote the ticket number when you follow up."] },
+  { id: 'ex-manual', group: 'EX Hub', q: "Where can I get the training manual?",
+    a: ["At the top of the FAQ, use 'Training manual (PDF)' and click Request access.", "A superuser approves the request, and you can then download one copy marked with your name. Each approval allows one download."], kw: 'pdf download guide' },
+
+  // ── General ─────────────────────────────────────────────────────────────
+  { id: 'ge-browser', group: 'General', q: "Which browsers and devices work best?",
+    a: ["Use a current version of Chrome, Edge, Firefox or Safari on a computer or a phone.", "Keep your browser up to date."] },
+  { id: 'ge-slow', group: 'General', q: "A page is blank, slow or looks broken",
+    a: ["Reload with Ctrl+Shift+R and check your internet connection.", "If it continues, raise a ticket with the page name and a cropped screenshot."] },
+  { id: 'ge-data', group: 'General', q: "I cannot see data I expect",
+    a: ["What you see depends on your role and on any filters in use. Clear the filters first.", "If it is still missing, ask an administrator to check your role."] },
+  { id: 'ge-format', group: 'General', q: "What units and formats does REIMS use?",
+    a: ["Rents are monthly amounts in QAR.", "Codes appear as a Master Code (blue) above a 14-digit Smart Code (green chip). Copy them exactly as shown."] },
+  { id: 'ge-role', group: 'General', q: "How do I ask for a different role or access?",
+    a: ["Ask an administrator. A superuser sets what each role can do.", "After a change, sign out and back in to be sure it applies."] },
+  { id: 'ge-feature', group: 'General', q: "How do I suggest a new feature?",
+    a: ["Create a ticket from EX Hub and start it with 'Feature request:'.", "Describe the task you are trying to do and what gets in the way."] },
 ];

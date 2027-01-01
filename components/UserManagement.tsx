@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { useAuth } from '../contexts/AuthContext';
+import TrainingRequestsPanel from './TrainingRequestsPanel';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -190,6 +191,8 @@ export default function UserManagement() {
           {error}
         </div>
       )}
+
+      {isSuperuser && <TrainingRequestsPanel />}
 
       {canAdd && (
         <div className="flex flex-wrap items-center justify-end gap-2 mb-3">

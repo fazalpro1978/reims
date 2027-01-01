@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sanitizeHelpdeskText } from '../lib/helpdeskSanitize';
 import { authedFetch } from '../lib/authedFetch';
+import TrainingDownload from './TrainingDownload';
 import { FAQ_GROUPS } from '../lib/helpdeskFaq';
 import type { FaqEntry } from '../lib/helpdeskFaq';
 
@@ -164,6 +165,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
 
             {view === 'faq' && variant === 'host' ? (
               <div className="mt-4 space-y-3">
+                <TrainingDownload />
                 <input value={q} onChange={e => setQ(e.target.value.slice(0, 100))} placeholder="Search the FAQ…" autoFocus
                   className="w-full rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-xs text-[#e0e0e0] placeholder-[#444] outline-none focus:border-[#c9a84c]" />
                 {faqErr && <p className="text-[11px] text-[#ef4444]">{faqErr}</p>}
