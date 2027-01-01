@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export type InquiryEventType = 'created' | 'match_auto' | 'match_manual' | 'match_bulk' | 'assignment' | 'status' | 'mention';
+export type InquiryEventType = 'created' | 'match_auto' | 'match_manual' | 'match_bulk' | 'assignment' | 'status' | 'mention' | 'escalation';
 
 // Audit write: a failure never breaks the user's action, but it is reported (returns false + server log) instead of skipped silently.
 export async function logInquiryEvent(
@@ -29,7 +29,7 @@ export async function logInquiryEvent(
 export async function postThreadNote(
   admin: SupabaseClient,
   inquiryId: string,
-  actor: { id: string; name: string },
+  actor: { id: string | null; name: string },
   text: string,
 ): Promise<boolean> {
   try {

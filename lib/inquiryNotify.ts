@@ -4,7 +4,7 @@ import { Resend } from 'resend';
 /** In-app (bell) notification. Returns false instead of throwing so callers can report it. */
 export async function bellNotify(
   admin: SupabaseClient,
-  n: { email: string; type: 'card_assigned' | 'mention'; title: string; body: string; inquiry_id: string; comment_id?: string | null },
+  n: { email: string; type: 'card_assigned' | 'mention' | 'follow_up'; title: string; body: string; inquiry_id: string; comment_id?: string | null },
 ): Promise<boolean> {
   try {
     const row = { type: n.type, title: n.title, body: n.body, inquiry_id: n.inquiry_id, target_user_email: n.email };
