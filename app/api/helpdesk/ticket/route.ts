@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { sanitizeHelpdeskText, sanitizeRoute } from '@/lib/helpdeskSanitize';
 import { matchRunbook } from '@/lib/helpdeskRunbook';
 import { sendMail, esc } from '@/lib/inquiryNotify';
@@ -10,6 +10,7 @@ export const dynamic = 'force-dynamic';
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
 const HOURLY_CAP = 30;            // all tickets, all visitors: keeps a flood from becoming a mail storm
+const MAX_IMAGES = 3, MAX_IMAGE_BYTES = 1_500_000, MAX_TOTAL_BYTES = 3_800_000;
 const DEDUPE_MINUTES = 10;        // the same sanitised text inside this window returns the existing ticket
 
 /** Admin and Superuser recipients: HELPDESK_RECIPIENTS (comma list) if set, otherwise every active administrator and superuser. */
@@ -26,10 +27,31 @@ async function recipients(): Promise<string[]> {
  * Never executes anything from the pasted text; it is stored and displayed as plain text only.
  */
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({})) as { errorText?: unknown; route?: unknown; contact?: unknown };
+  const body = await req.json().catch(() => ({})) as { errorText?: unknown; route?: unknown; contact?: unknown; images?: unknown };
   if (typeof body.errorText !== 'string' || body.errorText.trim().length < 10) {
     return NextResponse.json({ error: 'Paste the error text (at least 10 characters).' }, { status: 400 });
   }
+  // Screenshots: signed-in users only. The browser re-encodes every image to JPEG; the server accepts nothing else
+  // (checked from the file's own first bytes, not its name or claimed type) and keeps no original filename.
+  const imgs: Buffer[] = [];
+  if (Array.isArray(body.images) && body.images.length) {
+    const tok = req.headers.get('authorization')?.replace('Bearer ', '');
+    const who = tok ? (await admin.auth.getUser(tok)).data.user : null;
+    if (!who) return NextResponse.json({ error: 'Sign in to attach screenshots.' }, { status: 401 });
+    if (body.images.length > MAX_IMAGES) return NextResponse.json({ error: `Attach at most ${MAX_IMAGES} screenshots.` }, { status: 400 });
+    let total = 0;
+    for (const item of body.images) {
+      const b64 = typeof item === 'string' ? item.replace(/^data:image\/jpeg;base64,/, '') : '';
+      const buf = b64 && /^[A-Za-z0-9+/=]+$/.test(b64) ? Buffer.from(b64, 'base64') : Buffer.alloc(0);
+      const isJpeg = buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      total += buf.length;
+      if (!isJpeg || buf.length > MAX_IMAGE_BYTES || total > MAX_TOTAL_BYTES) {
+        return NextResponse.json({ error: 'A screenshot was not accepted. Use PNG, JPEG or WebP images that are not too large.' }, { status: 400 });
+      }
+      imgs.push(buf);
+    }
+  }
+
   const text = sanitizeHelpdeskText(body.errorText.slice(0, 8000));
   if (text.length < 5) return NextResponse.json({ error: 'Nothing usable was left after removing sensitive details.' }, { status: 400 });
   const route = sanitizeRoute(body.route);
@@ -72,6 +94,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: notSetUp ? 'Helpdesk is not set up yet. Please contact your administrator.' : 'Could not create the ticket. Please try again.' }, { status: notSetUp ? 503 : 500 });
   }
 
+  // Store screenshots (private bucket, random names). A failed upload never blocks the ticket; it is reported.
+  const stored: { path: string; bytes: number }[] = [];
+  let imagesFailed = 0;
+  for (const buf of imgs) {
+    const path = `${ticket.ticket_no}/${randomUUID()}.jpg`;
+    const up = await admin.storage.from('helpdesk-attachments').upload(path, buf, { contentType: 'image/jpeg', upsert: false });
+    if (up.error) { imagesFailed++; console.error('[helpdesk] screenshot upload failed:', up.error.message); } else stored.push({ path, bytes: buf.length });
+  }
+  if (stored.length) await admin.from('helpdesk_tickets').update({ attachments: stored }).eq('id', ticket.id);
+  const mailFiles = imgs.map((content, i) => ({ filename: `${ticket.ticket_no}-screenshot-${i + 1}.jpg`, content }));
+
   // Email Admins and Superusers. Failures are counted and reported, never swallowed; the ticket exists either way.
   const to = await recipients();
   let sent = 0;
@@ -83,13 +116,14 @@ export async function POST(req: NextRequest) {
   <pre style="white-space:pre-wrap;word-break:break-word;background:#f6f4ee;border:1px solid #e5e0d0;border-radius:8px;padding:12px;font-size:12px;">${esc(text)}</pre>
   ${suggestions.length ? `<p style="font-size:12px;color:#555;"><b>Known fixes matched:</b> ${suggestions.map(s => esc(s.title)).join('; ')}</p>` : ''}
   <p style="font-size:12px;color:#222;margin:0 0 8px;"><b>Reporter contact:</b> ${contact ? esc(contact) : 'not given'}${contactDefaulted ? ' (signed-in account)' : ''}</p>
+  ${imgs.length ? `<p style="font-size:12px;color:#222;margin:0 0 8px;"><b>Screenshots:</b> ${imgs.length} attached. They may show personal or business details; handle accordingly.</p>` : ''}
   <p style="font-size:11px;color:#999;">Browser: ${esc(ua || 'unknown')}<br/>Sensitive details were removed automatically. Reply to the reporter quoting ${esc(ticket.ticket_no)}.</p>
 </div>`;
   for (const addr of to) {
-    const r = await sendMail(addr, subject, html);
+    const r = await sendMail(addr, subject, html, mailFiles);
     if (r.ok) sent++; else console.error('[helpdesk] email to a recipient failed:', r.reason);
   }
   await admin.from('helpdesk_tickets').update({ emailed_to: sent }).eq('id', ticket.id);
 
-  return NextResponse.json({ ticketNo: ticket.ticket_no, duplicate: false, emailed: sent, emailFailed: to.length - sent, suggestions }, { status: 201 });
+  return NextResponse.json({ ticketNo: ticket.ticket_no, duplicate: false, emailed: sent, emailFailed: to.length - sent, attached: stored.length, imagesFailed, suggestions }, { status: 201 });
 }

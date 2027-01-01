@@ -7,7 +7,7 @@ import { FAQ_GROUPS } from '../lib/helpdeskFaq';
 import type { FaqEntry } from '../lib/helpdeskFaq';
 
 interface Suggestion { id: string; title: string; steps: string[] }
-type Result = { ticketNo: string; duplicate: boolean; emailed: number; emailFailed?: number; suggestions: Suggestion[] };
+type Result = { ticketNo: string; duplicate: boolean; emailed: number; emailFailed?: number; attached?: number; imagesFailed?: number; suggestions: Suggestion[] };
 
 /**
  * EX Hub / Helpdesk: paste an error, see exactly what will be sent (secrets and personal details already removed),
@@ -21,6 +21,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   const [error, setError]     = useState('');
   const [result, setResult]   = useState<Result | null>(null);
   const [hints, setHints]     = useState<Suggestion[] | null>(null);
+  const [images, setImages] = useState<string[]>([]);
   const [view, setView]       = useState<'form' | 'faq'>('form');
   const [faq, setFaq]         = useState<FaqEntry[] | null>(null);
   const [faqErr, setFaqErr]   = useState('');
@@ -39,7 +40,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   const preview = useMemo(() => sanitizeHelpdeskText(text), [text]);
   const route   = typeof window !== 'undefined' ? window.location.pathname : '/login';
 
-  function close() { setOpen(false); setView('form'); setQ(''); setOpenId(null); setText(''); setContact(''); setError(''); setResult(null); setHints(null); }
+  function close() { setOpen(false); setView('form'); setQ(''); setOpenId(null); setText(''); setContact(''); setImages([]); setError(''); setResult(null); setHints(null); }
 
   async function post(path: string, payload: object) {
     const res = await authedFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -72,12 +73,35 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
     return (faq ?? []).filter(e => terms.every(t => `${e.q} ${e.a.join(' ')} ${e.kw ?? ''} ${e.group}`.toLowerCase().includes(t)));
   }, [faq, q]);
 
+  // Screenshots (signed-in only). Each image is redrawn on a canvas at most 1600px wide and saved as JPEG, which also
+  // removes any hidden camera/location data. Only PNG, JPEG and WebP files are read.
+  async function addImages(files: File[]) {
+    setError('');
+    const ok = files.filter(f => /^image\/(png|jpeg|webp)$/.test(f.type));
+    if (files.length && ok.length < files.length) setError('Only PNG, JPEG or WebP screenshots can be attached.');
+    for (const f of ok) {
+      if (images.length + 1 > 3) { setError('You can attach up to 3 screenshots.'); break; }
+      try {
+        const bmp = await createImageBitmap(f);
+        const scale = Math.min(1, 1600 / bmp.width);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+        const ctx = c.getContext('2d'); if (!ctx) continue;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(bmp, 0, 0, c.width, c.height);
+        let out = c.toDataURL('image/jpeg', 0.82);
+        if (out.length > 1_900_000) out = c.toDataURL('image/jpeg', 0.6);
+        if (out.length > 1_900_000) { setError('A screenshot is too large. Crop it and try again.'); continue; }
+        setImages(prev => (prev.length < 3 ? [...prev, out] : prev));
+      } catch { setError('That image could not be read.'); }
+    }
+  }
+
   function reportFrom(e: FaqEntry) { setText(`${e.q} — `); setView('form'); }
 
   async function createTicket() {
     setBusy('ticket'); setError('');
     try {
-      const r = await post('/api/helpdesk/ticket', { errorText: text, route, contact });
+      const r = await post('/api/helpdesk/ticket', { errorText: text, route, contact, ...(variant === 'host' && images.length ? { images } : {}) });
       if (!r.ok) setError(r.j.error ?? 'Could not create the ticket.');
       else setResult(r.j as Result);
     } catch { setError('Network error — nothing was sent.'); }
@@ -107,7 +131,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-[#e0e0e0]">EX Hub · Helpdesk</p>
-                <p className="mt-0.5 text-[11px] text-[#666]">Paste the error you see. An administrator is emailed with a ticket number.</p>
+                <p className="mt-0.5 text-[11px] text-[#666]">{view === 'faq' && variant === 'host' ? 'Search answers to common problems.' : 'Paste the error you see. An administrator is emailed with a ticket number.'}</p>
               </div>
               <div className="flex items-center gap-3">
                 {variant === 'host' && (
@@ -162,7 +186,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
                     {result.duplicate ? 'The same report was filed a moment ago, so no new email was sent. ' : ''}
                     {!result.duplicate && result.emailed > 0 && `Administrators have been emailed (${result.emailed}). `}
                     {!result.duplicate && result.emailed === 0 && 'The ticket is saved, but the notification email could not be sent — please also tell your administrator. '}
-                    Quote this number when you follow up.
+                    {(result.attached ?? 0) > 0 && `${result.attached} screenshot(s) attached. `}{(result.imagesFailed ?? 0) > 0 && `${result.imagesFailed} screenshot(s) could not be stored. `}Quote this number when you follow up.
                   </p>
                 </div>
                 {result.suggestions.length > 0 && <Fixes list={result.suggestions} />}
@@ -170,7 +194,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
               </div>
             ) : (
               <div className="mt-4 space-y-3">
-                <textarea value={text} onChange={e => setText(e.target.value.slice(0, 8000))} rows={6} autoFocus
+                <textarea onPaste={e => { if (variant !== 'host') return; const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); void addImages(f); } }} value={text} onChange={e => setText(e.target.value.slice(0, 8000))} rows={6} autoFocus
                   placeholder="Paste the error message as plain text…"
                   className="w-full resize-none rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-xs text-[#e0e0e0] placeholder-[#444] outline-none focus:border-[#c9a84c]" />
                 <p className="text-[10px] leading-relaxed text-[#555]">
@@ -178,6 +202,32 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
                 </p>
                 <input value={contact} onChange={e => setContact(e.target.value.slice(0, 120))} placeholder="Your email or phone (optional; defaults to your sign-in email if left blank)"
                   className="w-full rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-xs text-[#e0e0e0] placeholder-[#444] outline-none focus:border-[#c9a84c]" />
+                {variant === 'host' && (
+                  <div className="rounded-lg border border-[#1e1e1e] bg-[#0a0a0a] px-3 py-2"
+                    onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void addImages(Array.from(e.dataTransfer.files)); }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="cursor-pointer text-[11px] font-semibold text-[#38bdf8] hover:text-[#7dd3fc]">
+                        + Attach screenshot ({images.length}/3)
+                        <input type="file" accept="image/png,image/jpeg,image/webp" multiple className="hidden"
+                          onChange={e => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+                      </label>
+                      <span className="text-[10px] text-[#555]">or paste / drop an image</span>
+                    </div>
+                    {images.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {images.map((src, i) => (
+                          <div key={i} className="relative">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={src} alt={`Screenshot ${i + 1}`} className="h-16 w-24 rounded border border-[#2a2a2a] object-cover" />
+                            <button onClick={() => setImages(prev => prev.filter((_, j) => j !== i))} aria-label="Remove screenshot"
+                              className="absolute -right-1.5 -top-1.5 h-4 w-4 rounded-full bg-[#333] text-[10px] leading-4 text-[#ddd] hover:bg-[#ef4444]">×</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-[#555]">Screenshots cannot be cleaned automatically. Crop out passwords, client details and anything private. They are emailed to administrators only.</p>
+                  </div>
+                )}
                 {text.trim().length >= 10 && (
                   <details className="rounded-lg border border-[#1e1e1e] bg-[#0a0a0a] px-3 py-2">
                     <summary className="cursor-pointer text-[11px] text-[#888]">What will be sent</summary>

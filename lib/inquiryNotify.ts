@@ -25,11 +25,11 @@ export async function bellNotify(
 }
 
 /** Email via Resend. Resend reports failures in the result (it does not throw), so check it. */
-export async function sendMail(to: string, subject: string, html: string): Promise<{ ok: boolean; reason?: string }> {
+export async function sendMail(to: string, subject: string, html: string, attachments?: { filename: string; content: Buffer }[]): Promise<{ ok: boolean; reason?: string }> {
   if (!process.env.RESEND_API_KEY) return { ok: false, reason: 'email is not configured' };
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
-    const r = await resend.emails.send({ from: `Vanguard REOS <${process.env.RESEND_FROM ?? 'noreply@privegroupre.com'}>`, to: [to], subject, html });
+    const r = await resend.emails.send({ from: `Vanguard REOS <${process.env.RESEND_FROM ?? 'noreply@privegroupre.com'}>`, to: [to], subject, html, ...(attachments?.length ? { attachments } : {}) });
     return r.error ? { ok: false, reason: r.error.message } : { ok: true };
   } catch (e) { return { ok: false, reason: e instanceof Error ? e.message : 'send failed' }; }
 }
