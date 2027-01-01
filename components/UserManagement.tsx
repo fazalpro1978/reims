@@ -42,6 +42,9 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(true);
   const [saving,     setSaving    ] = useState<string | null>(null);
   const [introducing, setIntroducing] = useState<string | null>(null);
+  const [annBusy, setAnnBusy] = useState(false);
+  const [annConfirm, setAnnConfirm] = useState(false);
+  const [annMsg, setAnnMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [introMsg,    setIntroMsg  ] = useState<{ id: string; ok: boolean; msg?: string } | null>(null);
   const [error,       setError     ] = useState('');
   const [showAdd,   setShowAdd   ] = useState(false);
@@ -135,6 +138,23 @@ export default function UserManagement() {
     finally { setDeleting(false); }
   }
 
+  // Superuser: send the EX Hub introduction email (test to self, or to every active REIMS user after confirming).
+  async function announce(mode: 'test' | 'all') {
+    setAnnBusy(true); setAnnMsg(null);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/admin/users/announce-exhub', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ mode, confirm: mode === 'all' }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) setAnnMsg({ ok: false, text: j?.error ?? `Failed (${res.status})` });
+      else setAnnMsg({ ok: j.failed === 0, text: `${j.sent} of ${j.total} sent${j.failed ? ` — ${j.failed} failed: ${(j.results as { email: string; ok: boolean; reason?: string }[]).filter(r => !r.ok).map(r => `${r.email} (${r.reason})`).join('; ')}` : ''}.` });
+    } catch { setAnnMsg({ ok: false, text: 'Network error — nothing confirmed sent.' }); }
+    setAnnBusy(false); setAnnConfirm(false);
+  }
+
   async function sendIntro(id: string) {
     setIntroducing(id); setIntroMsg(null); setError('');
     try {
@@ -172,7 +192,20 @@ export default function UserManagement() {
       )}
 
       {canAdd && (
-        <div className="flex justify-end mb-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 mb-3">
+          {annMsg && <span className={`mr-auto text-xs ${annMsg.ok ? 'text-emerald-400' : 'text-red-400'}`}>{annMsg.text}</span>}
+          {isSuperuser && (annConfirm ? (
+            <>
+              <span className="text-xs text-[#aaa]">Email the EX Hub introduction to every active REIMS user?</span>
+              <button disabled={annBusy} onClick={() => announce('all')} className="px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] disabled:opacity-50">{annBusy ? 'Sending…' : 'Yes, send'}</button>
+              <button disabled={annBusy} onClick={() => setAnnConfirm(false)} className="px-3 py-2 rounded-lg text-sm border border-[#2a2a2a] text-[#aaa]">Cancel</button>
+            </>
+          ) : (
+            <>
+              <button disabled={annBusy} onClick={() => announce('test')} className="px-3 py-2 rounded-lg text-sm border border-[#2a2a2a] text-[#aaa] hover:text-[#e0e0e0] disabled:opacity-50">{annBusy ? 'Sending…' : 'EX Hub email: test to me'}</button>
+              <button disabled={annBusy} onClick={() => setAnnConfirm(true)} className="px-3 py-2 rounded-lg text-sm border border-[#2a2a2a] text-[#aaa] hover:text-[#e0e0e0] disabled:opacity-50">EX Hub email: send to all</button>
+            </>
+          ))}
           <button onClick={() => { setShowAdd(true); setAddErr(''); }}
             className="px-3 py-2 rounded-lg text-sm font-bold bg-[#c9a84c] text-[#111] hover:bg-[#dfc070] transition-colors">+ Add User</button>
         </div>
