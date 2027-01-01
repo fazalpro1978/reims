@@ -9,6 +9,18 @@ import type { FaqEntry } from '../lib/helpdeskFaq';
 interface Suggestion { id: string; title: string; steps: string[] }
 type Result = { ticketNo: string; duplicate: boolean; emailed: number; emailFailed?: number; attached?: number; imagesFailed?: number; suggestions: Suggestion[] };
 
+const STOP = new Set(['error', 'issue', 'problem', 'please', 'with', 'that', 'this', 'have', 'from', 'cannot', 'cant', 'unable', 'when', 'what', 'does', 'into', 'your', 'the', 'and', 'for', 'not']);
+/** Word-match the pasted text against the FAQ. A word in the question or keywords counts double; needs a score of 2+. */
+function relatedFaq(list: FaqEntry[], text: string): FaqEntry[] {
+  const words = Array.from(new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?? [])).filter(w => !STOP.has(w)).slice(0, 40);
+  return list
+    .map(e => {
+      const head = `${e.q} ${e.kw ?? ''}`.toLowerCase(), body = e.a.join(' ').toLowerCase();
+      return { e, score: words.reduce((n, w) => n + (head.includes(w) ? 2 : body.includes(w) ? 1 : 0), 0) };
+    })
+    .filter(x => x.score >= 2).sort((a, b) => b.score - a.score).slice(0, 3).map(x => x.e);
+}
+
 /**
  * EX Hub / Helpdesk: paste an error, see exactly what will be sent (secrets and personal details already removed),
  * optionally check known fixes (read-only), then create a ticket. Plain text only; nothing pasted is ever executed.
@@ -22,6 +34,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   const [result, setResult]   = useState<Result | null>(null);
   const [hints, setHints]     = useState<Suggestion[] | null>(null);
   const [images, setImages] = useState<string[]>([]);
+  const [faqHits, setFaqHits] = useState<FaqEntry[] | null>(null);
   const [view, setView]       = useState<'form' | 'faq'>('form');
   const [faq, setFaq]         = useState<FaqEntry[] | null>(null);
   const [faqErr, setFaqErr]   = useState('');
@@ -40,7 +53,7 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   const preview = useMemo(() => sanitizeHelpdeskText(text), [text]);
   const route   = typeof window !== 'undefined' ? window.location.pathname : '/login';
 
-  function close() { setOpen(false); setView('form'); setQ(''); setOpenId(null); setText(''); setContact(''); setImages([]); setError(''); setResult(null); setHints(null); }
+  function close() { setOpen(false); setView('form'); setQ(''); setOpenId(null); setText(''); setContact(''); setImages([]); setFaqHits(null); setError(''); setResult(null); setHints(null); }
 
   async function post(path: string, payload: object) {
     const res = await authedFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -49,8 +62,13 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   }
 
   async function checkFixes() {
-    setBusy('match'); setError('');
+    setBusy('match'); setError(''); setFaqHits(null);
     try {
+      // Signed-in: look up related FAQ answers first (plain word matching, nothing is sent anywhere).
+      if (variant === 'host') {
+        const list = await loadFaq();
+        if (list) setFaqHits(relatedFaq(list, text));
+      }
       const r = await post('/api/helpdesk/match', { errorText: text });
       setHints(r.ok ? (r.j.suggestions ?? []) : []);
       if (!r.ok) setError(r.status === 429 ? 'Too many requests — wait a minute.' : 'Could not check known fixes.');
@@ -59,14 +77,16 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
   }
 
   // FAQ is for signed-in users only (the host instance in AppShell), never on /login.
-  async function showFaq() {
-    setView('faq'); setFaqErr('');
-    if (faq) return;
+  async function loadFaq(): Promise<FaqEntry[] | null> {
+    if (faq) return faq;
     const res = await authedFetch('/api/helpdesk/faq');
     const j = await res.json().catch(() => ({}));
-    if (res.ok && Array.isArray(j.entries)) setFaq(j.entries as FaqEntry[]);
-    else setFaqErr(j.error ?? 'Could not load the FAQ.');
+    if (res.ok && Array.isArray(j.entries)) { setFaq(j.entries as FaqEntry[]); return j.entries as FaqEntry[]; }
+    setFaqErr(j.error ?? 'Could not load the FAQ.');
+    return null;
   }
+  async function showFaq() { setView('faq'); setFaqErr(''); await loadFaq(); }
+  function openAnswer(id: string) { setQ(''); setOpenId(id); setView('faq'); }
 
   const shown = useMemo(() => {
     const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -234,7 +254,17 @@ export default function HelpdeskWidget({ variant = 'text' }: { variant?: 'text' 
                     <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[11px] text-[#aaa]">{preview}</pre>
                   </details>
                 )}
-                {hints && (hints.length ? <Fixes list={hints} /> : <p className="text-[11px] text-[#666]">No known fix matched. Create a ticket and an administrator will look at it.</p>)}
+                {faqHits && faqHits.length > 0 && (
+                  <div className="rounded-lg border border-[#1e1e1e] bg-[#0a0a0a] px-3 py-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#c9a84c]">Related answers in the FAQ</p>
+                    <ul className="mt-1 space-y-1">
+                      {faqHits.map(e => (
+                        <li key={e.id}><button onClick={() => openAnswer(e.id)} className="text-left text-[11px] font-semibold text-[#38bdf8] hover:text-[#7dd3fc]">{e.q} →</button></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {hints && (hints.length ? <Fixes list={hints} /> : !(faqHits && faqHits.length) && <p className="text-[11px] text-[#666]">No known fix matched. Create a ticket and an administrator will look at it.</p>)}
                 {error && <p className="text-[11px] text-[#ef4444]">{error}</p>}
                 <div className="flex gap-2">
                   <button onClick={createTicket} disabled={busy !== null || text.trim().length < 10}
